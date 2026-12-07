@@ -1,0 +1,111 @@
+{% extends "base.html" %}
+{% import "macros.html" as m with context %}
+{% block title %}Overview: log-watch{% endblock %}
+{% block main %}
+<section class="verdict {{ 'verdict-act' if open_act else ('verdict-warn' if broken else 'verdict-ok') }}" aria-labelledby="verdict">
+  <div class="verdict-text">
+    <h1 id="verdict">
+      {% if open_act %}{{ open_act|length }} {{ 'thing needs' if open_act|length == 1 else 'things need' }} you.
+      {% elif broken %}{{ broken }} of {{ SITES|length }} sites not reporting.
+      {% elif paused %}Watching is paused.
+      {% else %}All quiet across {{ SITES|length }} sites.{% endif %}
+    </h1>
+    <p>
+      {% if open_act %}{{ open_act[0].text.title }}{% if open_act|length > 1 %}, and {{ open_act|length - 1 }} more{% endif %}.
+        <a href="{{ url_for('incidents_page', view='act') }}">See what to do</a>
+      {% elif broken %}log-watch is reconnecting on its own. Source health below says why.
+      {% else %}Nothing has needed you in the last 24 hours. Everything flagged was turned away or expected.{% endif %}
+    </p>
+  </div>
+  <dl class="tally">
+    <div><dt>Requests, 24 h</dt><dd>{{ "{:,}".format(requests) }}</dd></div>
+    <div><dt>Flagged</dt><dd>{{ "{:,}".format(flagged) }}</dd></div>
+    <div><dt>Server errors</dt><dd>{{ "{:,}".format(errors) }}</dd></div>
+    <div><dt>Noise turned away</dt><dd>{{ noise }}</dd></div>
+  </dl>
+</section>
+
+<section class="panel seismo" aria-labelledby="seismo-title">
+  <div class="panel-head">
+    <h2 id="seismo-title">Last 24 hours</h2>
+    <ul class="legend" aria-label="Chart key">
+      <li><span class="key seg-expected"></span>Expected</li>
+      <li><span class="key seg-normal"></span>Visitors</li>
+      <li><span class="key seg-flagged"></span>Flagged</li>
+      <li><span class="key seg-errors"></span>Server errors</li>
+      <li><span class="key-pin pin-act"></span>Incident</li>
+    </ul>
+  </div>
+  <div class="rows">
+    {% for row in rows %}
+    {% set info = health|selectattr('site', 'equalto', row.site)|first %}
+    <div class="row">
+      <div class="row-name">
+        <a href="{{ url_for('requests_page', site=row.site.worker) }}">{{ row.site.name }}</a>
+        {{ m.health(info) }}
+      </div>
+      <div class="row-chart">{{ m.ribbon(row, buckets) }}</div>
+      <div class="row-total"><span class="num">{{ "{:,}".format(row.total) }}</span><span class="small">peak {{ row.peak }}</span></div>
+    </div>
+    {% endfor %}
+    <div class="row axis" aria-hidden="true">
+      <div></div>
+      <div class="axis-ticks">{% for hour in hours %}<span style="left: {{ hour.x / buckets * 100 }}%">{{ hour.label }}</span>{% endfor %}</div>
+      <div></div>
+    </div>
+  </div>
+</section>
+
+<div class="split">
+  <section class="panel" aria-labelledby="ranked-title">
+    <div class="panel-head">
+      <h2 id="ranked-title">Incidents, most serious first</h2>
+      <a href="{{ url_for('incidents_page') }}">All incidents</a>
+    </div>
+    {% if ranked %}
+      <ul class="incident-list">{% for incident in ranked %}{{ m.incident_row(incident, compact=True) }}{% endfor %}</ul>
+    {% else %}
+      <div class="empty">
+        <p class="empty-title">Nothing open.</p>
+        <p>{{ noise }} routine bot probes in the last day were all turned away. They are under
+          <a href="{{ url_for('incidents_page', view='noise') }}">Background noise</a> if you want to see them.</p>
+      </div>
+    {% endif %}
+  </section>
+
+  <div class="stack">
+    <section class="panel" aria-labelledby="sources-title">
+      <div class="panel-head"><h2 id="sources-title">Top sources</h2><span class="small">most flagged first, expected traffic left out</span></div>
+      {% if sources %}
+      <table class="mini sources-table">
+        <thead><tr><th scope="col">IP</th><th scope="col">Network</th><th scope="col" class="num">Requests</th><th scope="col" class="num">Flagged</th></tr></thead>
+        <tbody>
+        {% for source in sources %}
+          <tr>
+            <td><a class="mono" href="{{ url_for('requests_page', ip=source.ip) }}">{{ source.ip }}</a>
+              {% if source.country %}<span class="small">{{ source.country }}</span>{% endif %}</td>
+            <td class="clip" title="{{ source.as_org }}">{{ source.as_org or '-' }}</td>
+            <td class="num">{{ source.requests }}</td>
+            <td class="num {{ 'hot' if source.flagged }}">{{ source.flagged }}</td>
+          </tr>
+        {% endfor %}
+        </tbody>
+      </table>
+      {% else %}<p class="empty">No visitors yet in the last 24 hours.</p>{% endif %}
+    </section>
+
+    <section class="panel" aria-labelledby="health-title">
+      <div class="panel-head"><h2 id="health-title">Source health</h2></div>
+      <ul class="health-list">
+        {% for info in health %}
+        <li>
+          <span class="health-site">{{ info.site.name }}</span>
+          {{ m.health(info) }}
+          <span class="small">{% if info.get('reason') %}{{ info.reason }}{% elif info.get('last') %}last request {{ info.last|ago }}{% else %}no requests yet{% endif %}</span>
+        </li>
+        {% endfor %}
+      </ul>
+    </section>
+  </div>
+</div>
+{% endblock %}

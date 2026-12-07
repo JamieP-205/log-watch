@@ -1,0 +1,38 @@
+{% extends "base.html" %}
+{% import "macros.html" as m with context %}
+{% block title %}Sites: log-watch{% endblock %}
+{% block main %}
+<div class="page-head">
+  <h1>Sites</h1>
+  <p>Every site is watched all the time. This is how each one is doing over the last 24 hours.</p>
+</div>
+
+<div class="site-list">
+{% for card in cards %}
+  <section class="site" aria-labelledby="site-{{ loop.index }}">
+    <div class="site-head">
+      <h2 id="site-{{ loop.index }}">{{ card.site.name }}</h2>
+      <span class="small">{{ {'website': 'Website', 'app': 'App backend', 'stream': 'Radio stream', 'api': 'Small API'}[card.site.kind] }},
+        Worker <span class="mono">{{ card.site.worker }}</span></span>
+    </div>
+    <div class="site-body">
+      <dl class="site-figures">
+        <div><dt>Requests</dt><dd>{{ "{:,}".format(card.totals.get('requests', 0)) }}</dd></div>
+        <div><dt>Flagged</dt><dd>{{ card.totals.get('flagged', 0) }}</dd></div>
+        <div><dt>Server errors</dt><dd class="{{ 'hot' if card.totals.get('errors') }}">{{ card.totals.get('errors', 0) }}</dd></div>
+        <div><dt>Open incidents</dt><dd>
+          {% if card.act %}<a class="tier-text-act" href="{{ url_for('incidents_page', view='act', site=card.site.worker) }}">{{ card.act }} act now</a>{% endif %}
+          {% if card.look %}<a href="{{ url_for('incidents_page', view='look', site=card.site.worker) }}">{{ card.look }} worth a look</a>{% endif %}
+          {% if not card.act and not card.look %}None{% endif %}</dd></div>
+      </dl>
+      <div class="site-chart">{{ m.ribbon(card.row, buckets, 56) }}</div>
+      <p class="site-health">{{ m.health(card.health) }}
+        <span class="small">{% if card.health.get('reason') %}{{ card.health.reason }}{% elif card.totals.get('last') %}Last request {{ card.totals.last|ago }}{% else %}No requests in the last 24 hours{% endif %}</span>
+        <a href="{{ url_for('requests_page', site=card.site.worker) }}">Requests</a>
+        <a href="{{ url_for('incidents_page', view='closed', site=card.site.worker) }}">Past incidents</a>
+      </p>
+    </div>
+  </section>
+{% endfor %}
+</div>
+{% endblock %}

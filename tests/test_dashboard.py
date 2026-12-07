@@ -1,86 +1,73 @@
 """Tests for dashboard.py, using Flask's test client.
 
-wrangler is never really run here: subprocess.Popen is swapped for a fake
-process that prints the hand-made tail fixture, so only documentation IPs are used.
+Nothing connects to Cloudflare here and nothing is shown on screen: the database
+is in memory, requests are fed in with made-up documentation IPs, and
+notifications are swapped for a list.
 """
 
 import io
-import threading
-import time
 
 import pytest
 
-import cloudflare
 import dashboard
-
-FIXTURE = "tests/fixtures/tail_events.txt"
+import monitor
+import store
+from helpers import make_entry
 
 
 @pytest.fixture
 def client(tmp_path):
-    """A test client that saves to a temporary folder instead of output/."""
+    """A test client with an empty in-memory database."""
+    store.open_db(":memory:")
+    monitor.reset()
     dashboard.app.config["TESTING"] = True
-    dashboard.app.config["DEMO"] = False
     dashboard.app.config["SAVE_FOLDER"] = str(tmp_path)
-    dashboard.reset_watcher([])
     dashboard.last_check.clear()
     with dashboard.app.test_client() as test_client:
         yield test_client
-    dashboard.stop_watching()
+    store.close_db()
 
 
-class FakeProcess:
-    """Stands in for a wrangler tail process. It prints the fixture, then waits until it is stopped."""
-
-    def __init__(self, command, **settings):
-        self.command = command
-        self.pid = 1234
-        self.stopped = threading.Event()
-        self.stdout = self.lines()
-
-    def lines(self):
-        with open(FIXTURE, "r", encoding="utf-8") as file:
-            for line in file:
-                yield line
-        self.stopped.wait(5)    # like wrangler, keep going until stopped
-
-    def poll(self):
-        return 0 if self.stopped.is_set() else None
-
-    def terminate(self):
-        self.stopped.set()
+def exposed_probe():
+    """Feed in a probe that got a real answer and return its incident id."""
+    for second in range(3):
+        monitor.handle_entry(make_entry(ip="203.0.113.7", seconds=second, path="/.git/config", status=200,
+                                        site="jamie-parr"))
+    return monitor.state["engine"]["open"]["source|jamie-parr|203.0.113.7"]["id"]
 
 
-def wait_for(test, seconds=3):
-    """Wait until test() is True, for up to a few seconds."""
-    end = time.time() + seconds
-    while time.time() < end:
-        if test():
-            return True
-        time.sleep(0.02)
-    return False
+# ---------- pages ----------
+
+@pytest.mark.parametrize("path", ["/", "/incidents", "/incidents?view=noise", "/sites", "/requests",
+                                  "/settings", "/check"])
+def test_every_page_loads_when_empty(client, path):
+    assert client.get(path).status_code == 200
 
 
-# ---------- pages load ----------
-
-def test_live_page_loads(client):
-    response = client.get("/")
-    assert response.status_code == 200
-    assert b"jamieparr.dev" in response.data
-    assert b"Start watching" in response.data
+def test_overview_says_all_quiet_when_nothing_needs_you(client):
+    page = client.get("/").data.decode("utf-8")
+    assert "All quiet across 6 sites." in page
 
 
-def test_check_page_lists_the_samples(client):
-    response = client.get("/check")
-    assert response.status_code == 200
-    assert b"access.log" in response.data
-    assert b"clean.log" in response.data
+def test_overview_and_incident_page_show_an_act_now_incident(client):
+    incident_id = exposed_probe()
+    page = client.get("/").data.decode("utf-8")
+    assert "1 thing needs you." in page
+    page = client.get(f"/incidents/{incident_id}").data.decode("utf-8")
+    assert "/.git/config" in page
+    assert "203.0.113.7" in page
 
 
-def test_history_page_explains_when_empty(client):
-    response = client.get("/history")
-    assert response.status_code == 200
-    assert b"No saved alerts yet" in response.data
+def test_missing_incident_is_404(client):
+    assert client.get("/incidents/999").status_code == 404
+
+
+def test_requests_can_be_searched(client):
+    monitor.handle_entry(make_entry(ip="203.0.113.7", path="/.env", status=404, site="jamie-parr"))
+    monitor.handle_entry(make_entry(ip="198.51.100.1", path="/projects", site="jamie-parr"))
+    page = client.get("/requests?q=.env").data.decode("utf-8")
+    assert "203.0.113.7" in page
+    assert "198.51.100.1" not in page
 
 
 def test_other_host_names_are_turned_away(client):
@@ -88,19 +75,80 @@ def test_other_host_names_are_turned_away(client):
     assert response.status_code == 403
 
 
-# ---------- the JSON state ----------
-
-def test_state_starts_empty(client):
-    state = client.get("/api/state").get_json()
-    assert state["running"] is False
-    assert state["checked"] == 0
-    assert state["alerts"] == []
-    assert state["recent"] == []
-    assert len(state["sites"]) == len(dashboard.SITES)
-    assert state["sites"][0]["name"] == "jamieparr.dev"
+def test_status_reports_attention_and_health(client):
+    exposed_probe()
+    status = client.get("/api/status").get_json()
+    assert status["attention"] >= 1
+    assert len(status["health"]) == len(dashboard.SITES)
 
 
-# ---------- check a log ----------
+# ---------- changes ----------
+
+def test_changes_must_be_json(client):
+    incident_id = exposed_probe()
+    assert client.post(f"/api/incidents/{incident_id}/acknowledge").status_code == 415
+    assert client.post("/api/settings", data={"quiet_start": "22:00"}).status_code == 415
+
+
+def test_acknowledge_and_reopen_an_incident(client):
+    incident_id = exposed_probe()
+    response = client.post(f"/api/incidents/{incident_id}/acknowledge", json={})
+    assert response.get_json()["state"] == "acknowledged"
+    assert store.get_incident(incident_id)["state"] == "acknowledged"
+    assert client.post(f"/api/incidents/{incident_id}/reopen", json={}).get_json()["state"] == "open"
+
+
+def test_unknown_action_is_refused(client):
+    incident_id = exposed_probe()
+    assert client.post(f"/api/incidents/{incident_id}/delete", json={}).status_code == 404
+
+
+def test_marking_an_ip_as_expected_stops_it_being_flagged(client):
+    response = client.post("/api/expected", json={"kind": "ip", "value": "203.0.113.50", "label": "My phone"})
+    assert response.status_code == 200
+    label = monitor.handle_entry(make_entry(ip="203.0.113.50", path="/.env", status=404, site="jamie-parr"))
+    assert label == {"kind": "expected", "note": "My phone"}
+    rule_id = store.list_rules()[0]["id"]
+    client.post(f"/api/expected/{rule_id}/delete", json={})
+    assert monitor.state["rules"] == []
+
+
+def test_expected_rule_needs_a_value(client):
+    assert client.post("/api/expected", json={"kind": "ip", "value": ""}).status_code == 400
+    assert client.post("/api/expected", json={"kind": "everything", "value": "x"}).status_code == 400
+
+
+def test_settings_are_checked_and_saved(client):
+    assert client.post("/api/settings", json={"quiet_start": "late"}).status_code == 400
+    assert client.post("/api/settings", json={"retention_days": 0}).status_code == 400
+    response = client.post("/api/settings", json={"quiet_start": "22:30", "retention_days": 14,
+                                                  "notifications": False})
+    assert response.status_code == 200
+    settings = store.get_settings()
+    assert settings["quiet_start"] == "22:30"
+    assert settings["retention_days"] == 14
+    assert settings["notifications"] is False
+
+
+def test_pause_and_resume(client, monkeypatch):
+    started = []
+    monkeypatch.setattr(monitor, "start_sources", lambda: started.append(True))
+    assert client.post("/api/pause", json={"paused": True}).get_json()["paused"] is True
+    assert monitor.state["health"]["jamie-parr"]["state"] == "paused"
+    assert client.post("/api/pause", json={"paused": False}).get_json()["paused"] is False
+    assert started == [True]
+
+
+def test_test_notification_is_delivered(client, monkeypatch):
+    shown = []
+    monkeypatch.setattr(monitor.notify, "show_message", lambda message, tier="act": shown.append(message) or "popup")
+    response = client.post("/api/test-notification", json={})
+    assert response.get_json()["method"] == "popup"
+    assert shown[0]["title"] == "Test notification from log-watch"
+    assert "Test notification from log-watch" in client.get("/settings").data.decode("utf-8")
+
+
+# ---------- check a log file ----------
 
 def test_checking_a_sample_shows_the_summary(client):
     response = client.post("/check", data={"sample": "access.log"})
@@ -144,100 +192,3 @@ def test_csv_download_has_the_findings(client):
     assert text.startswith("rule,ip,count,first_seen,detail")
     assert "192.0.2.66" in text
     response.close()
-
-
-# ---------- start and stop ----------
-
-def test_start_needs_json(client):
-    response = client.post("/api/start", data={"workers": "jamie-parr"})
-    assert response.status_code == 415
-
-
-def test_start_with_no_sites_explains_why(client):
-    response = client.post("/api/start", json={"workers": []})
-    assert response.status_code == 400
-    assert "Tick at least one site" in response.get_json()["error"]
-
-
-def test_start_and_stop_with_wrangler_mocked(client, monkeypatch):
-    started = []
-
-    def fake_popen(command, **settings):
-        process = FakeProcess(command, **settings)
-        started.append(process)
-        return process
-
-    def fake_stop(processes):
-        for process in processes:
-            process.terminate()
-
-    monkeypatch.setattr(cloudflare.subprocess, "Popen", fake_popen)
-    monkeypatch.setattr(cloudflare, "stop_processes", fake_stop)
-
-    response = client.post("/api/start", json={"workers": ["jamie-parr", "not-a-site"]})
-    assert response.get_json() == {"ok": True}
-
-    # Only the real site is started, and the fixture's requests reach the page.
-    # wrangler is started by the background thread, so wait for it.
-    assert wait_for(lambda: len(started) == 1)
-    assert "jamie-parr" in started[0].command
-    assert wait_for(lambda: client.get("/api/state").get_json()["checked"] == 4)
-    state = client.get("/api/state").get_json()
-    assert state["running"] is True
-    assert len(state["recent"]) == 4
-    rules = [alert["rule"] for alert in state["alerts"]]
-    assert "Probe paths" in rules
-
-    # Starting twice is refused
-    assert client.post("/api/start", json={"workers": ["jamie-parr"]}).status_code == 400
-
-    client.post("/api/stop", json={})
-    assert started[0].stopped.is_set()
-    state = client.get("/api/state").get_json()
-    assert state["running"] is False
-    assert state["message"] == ""
-
-    # The alert was saved for the History page
-    page = client.get("/history").data.decode("utf-8")
-    assert "Probe paths" in page
-
-
-def test_demo_mode_replays_the_sample_log(client, monkeypatch):
-    monkeypatch.setattr(dashboard, "DEMO_DELAY", 0)
-    dashboard.app.config["DEMO"] = True
-    client.post("/api/start", json={"workers": ["jamie-parr", "coast-stream"]})
-    assert wait_for(lambda: len(client.get("/api/state").get_json()["alerts"]) > 0, seconds=10)
-    client.post("/api/stop", json={})
-    state = client.get("/api/state").get_json()
-    assert state["running"] is False
-    for entry in state["recent"]:
-        assert entry["site"] in ["jamieparr.dev", "Coast radio stream"]
-
-
-# ---------- stopping wrangler ----------
-
-def test_stop_processes_ends_the_whole_tree_on_windows(monkeypatch):
-    calls = []
-    monkeypatch.setattr(cloudflare.os, "name", "nt")
-    monkeypatch.setattr(cloudflare.subprocess, "run", lambda command, **settings: calls.append(command))
-    process = FakeProcess(["npx"])
-    cloudflare.stop_processes([process])
-    assert calls == [["taskkill", "/PID", "1234", "/T", "/F"]]
-
-
-def test_stop_processes_skips_finished_ones(monkeypatch):
-    calls = []
-    monkeypatch.setattr(cloudflare.subprocess, "run", lambda command, **settings: calls.append(command))
-    process = FakeProcess(["npx"])
-    process.terminate()
-    cloudflare.stop_processes([process])
-    assert calls == []
-
-
-def test_broken_accounts_file_gives_a_clear_error(client, tmp_path, monkeypatch):
-    monkeypatch.chdir(tmp_path)
-    (tmp_path / "accounts.json").write_text("{ not json", encoding="utf-8")
-    response = client.post("/api/start", json={"workers": ["coast-stream"]})
-    assert response.status_code == 400
-    assert "accounts.json" in response.get_json()["error"]
-    assert client.get("/api/state").get_json()["running"] is False

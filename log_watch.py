@@ -26,7 +26,7 @@ def get_options():
     parser.add_argument("--follow", action="store_true",
                         help="keep watching the log file and alert as new lines are written")
     parser.add_argument("--cloudflare", nargs="+", default=[], metavar="WORKER",
-                        help="watch these Cloudflare Workers live with wrangler tail")
+                        help="watch these Cloudflare Workers live through Cloudflare's tail")
     parser.add_argument("--wrangler-config", default="",
                         help="folder holding a different wrangler login, for Workers on another account")
     parser.add_argument("--account-id", default="",

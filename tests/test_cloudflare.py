@@ -1,11 +1,15 @@
 """Tests for cloudflare.py, using a hand-made copy of wrangler tail output (tests/fixtures/tail_events.txt).
 
 Every IP in the fixture is from the documentation ranges, so there is no real visitor data here.
+Nothing here talks to Cloudflare: the reconnect tests use a fake source.
 """
 
+import threading
+import urllib.error
 from datetime import datetime, timezone
 
-from cloudflare import event_to_entry, read_events, tail_command
+import cloudflare
+from cloudflare import backoff, event_to_entry, explain_error, keep_connected, read_events
 from detectors import run_all_checks
 
 FIXTURE = "tests/fixtures/tail_events.txt"
@@ -91,6 +95,103 @@ def test_checks_work_on_cloudflare_entries():
     assert rules == ["Probe paths", "Scanner user agent"]
 
 
-def test_tail_command_asks_wrangler_for_json():
-    command = tail_command("example-site")
-    assert command[-4:] == ["tail", "example-site", "--format", "json"]
+def test_cloudflare_extras_are_kept():
+    entry = event_to_entry(load_events()[0])
+    assert entry["host"] == "site.example.test"
+    assert entry["country"] == "XX"
+    assert entry["bot_category"] == ""
+
+
+def test_verified_bot_category_comes_through():
+    event = load_events()[0]
+    event["event"]["request"]["cf"]["verifiedBotCategory"] = "Search Engine Crawler"
+    event["event"]["request"]["cf"]["asOrganization"] = "Example Search"
+    entry = event_to_entry(event)
+    assert entry["bot_category"] == "Search Engine Crawler"
+    assert entry["as_org"] == "Example Search"
+
+
+# ---------- reconnecting ----------
+
+class FakeSource:
+    """Stands in for one Worker's tail. Each call to run() uses up the next planned outcome:
+    an exception to raise, or "ok" to end normally, and stop is set when the plan runs out."""
+
+    def __init__(self, plan, stop):
+        self.plan = list(plan)
+        self.stop = stop
+        self.calls = 0
+
+    def run(self):
+        self.calls = self.calls + 1
+        outcome = self.plan.pop(0)
+        if len(self.plan) == 0:
+            self.stop.set()
+        if outcome != "ok":
+            raise outcome
+
+
+def run_fake(plan):
+    """Run keep_connected over a fake source and return (source, health changes, waits)."""
+    stop = threading.Event()
+    source = FakeSource(plan, stop)
+    health = []
+    waits = []
+    keep_connected("example-site", source.run, lambda name, state, reason: health.append((state, reason)),
+                   stop, wait=waits.append)
+    return source, health, waits
+
+
+def test_dropped_connection_is_retried_with_growing_waits():
+    source, health, waits = run_fake([OSError("network gone"), OSError("still gone"), OSError("again"), "ok"])
+    assert source.calls == 4
+    assert waits == [5, 10, 30]
+    states = [state for state, reason in health]
+    assert states.count("reconnecting") >= 2
+    assert "failed" in states            # the third failure in a row shows as failed
+    assert states[-1] == "stopped"
+
+
+def test_failure_reason_is_shown_in_plain_words():
+    source, health, waits = run_fake([OSError("offline"), "ok"])
+    reasons = [reason for state, reason in health if state == "reconnecting"]
+    assert "No connection to Cloudflare" in reasons[0]
+    assert "Trying again in 5 s" in reasons[0]
+
+
+def test_session_that_ends_normally_reconnects_straight_away():
+    source, health, waits = run_fake(["ok", "ok", "ok"])
+    assert source.calls == 3
+    assert waits == []
+
+
+def test_a_good_session_resets_the_failure_count():
+    source, health, waits = run_fake([OSError("a"), "ok", OSError("b"), "ok"])
+    assert waits == [5, 5]
+
+
+def test_backoff_stops_growing_at_five_minutes():
+    assert backoff(1) == 5
+    assert backoff(100) == 300
+
+
+def test_login_errors_are_explained():
+    error = urllib.error.HTTPError("https://api.cloudflare.com", 401, "Unauthorized", {}, None)
+    assert "refused the login" in explain_error(error)
+    assert "Not logged in" in explain_error(RuntimeError("Not logged in to Cloudflare"))
+
+
+def test_start_tails_uses_each_workers_own_account(monkeypatch):
+    seen = []
+
+    def fake_tail_once(worker, account, on_entry, set_health, should_end):
+        seen.append((worker, account["config"]))
+        stop.set()
+
+    monkeypatch.setattr(cloudflare, "tail_once", fake_tail_once)
+    stop = threading.Event()
+    threads = cloudflare.start_tails(["site-a"], {"site-a": {"config": "folder-b", "id": ""}},
+                                     lambda entry: None, lambda *args: None, stop, lambda: 0)
+    for thread in threads:
+        thread.join(2)
+    assert seen == [("site-a", "folder-b")]

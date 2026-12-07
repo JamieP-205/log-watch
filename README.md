@@ -1,12 +1,108 @@
 # log-watch
 
-A small Python tool that reads a web server's access log and flags anything that looks like an attack. It works on the standard Apache and nginx log formats and writes a short report you can read in a minute. It also has a live mode that watches a growing log file, or my own sites on Cloudflare Workers, and alerts the moment something crosses a limit, and a small local web dashboard so none of it needs the terminal.
+A Python tool that watches my websites for attacks and tells me when something actually needs me. It started as an access log checker for the standard Apache and nginx formats, and that part still works from the command line. It now also runs all the time in the background as a small monitor: it reads every request to my six Cloudflare Workers as it happens, groups what it finds into incidents, sorts them by how much they matter, and pops up a notification only for the ones worth stopping for.
+
+![The log-watch Overview in demo mode](docs/dashboard.png)
+
+*The Overview in demo mode. Every IP and network in it is made up.*
 
 ## Why this exists
 
 My two demo apps on Render have per-visitor rate limiting, which tells visitors apart using the `CF-Connecting-IP` header Cloudflare adds. Rate limiting stops abuse while it's happening. I wanted to understand the other side of it, going back through what actually hit a server and picking out the attacks, and I wanted a cyber project I can explain line by line.
 
-## Run it
+The first version of the monitor made me pick which sites to watch and press Start, then showed a stream of alerts with no sense of which ones mattered. Almost all of them were bots asking for WordPress on sites that don't run it. This version watches everything, all the time, and does the sorting for me.
+
+## The monitor
+
+### Always on
+
+The monitor is `dashboard.py`. It starts at login, watches all six sites, and serves its pages on `http://127.0.0.1:8766`, which only this computer can reach.
+
+```powershell
+python startup.py install     # start log-watch when you log in
+python startup.py status
+python startup.py remove      # stop it starting at login
+```
+
+`install` puts a shortcut in your Windows Startup folder that runs `.venv\Scripts\pythonw.exe dashboard.py` (pythonw has no console window). It needs no admin rights. To stop it now, use Pause in the top bar, or end the `pythonw.exe` running `dashboard.py` in Task Manager. `start-dashboard.ps1` starts it by hand and opens the page.
+
+How it keeps going:
+
+- **Every site, no picking.** The list is `SITES` in `sites.py`.
+- **Its own Cloudflare connection.** For each Worker it asks Cloudflare's API for a tail and reads the requests over a WebSocket, using wrangler's saved login. It doesn't run `wrangler tail`, which needed six Node processes and well over a gigabyte of memory. The monitor uses under 100 MB.
+- **Reconnects on its own.** If a connection drops it waits 5, 10, 30, 60, 120 and then 300 seconds between tries. Each site shows Connected, Reconnecting or Not connected, with the reason, on the Overview.
+- **Sleep and network changes.** If the laptop was asleep, or its public IP changes (a different Wi-Fi), every connection is restarted.
+- **Keeps everything.** Every request is saved to `output/monitor.db` (SQLite, gitignored), for 30 days by default. You can change that in Settings.
+
+Workers on a second Cloudflare account need that account's wrangler login. Put it in an `accounts.json` beside `dashboard.py` (it's gitignored):
+
+```json
+{
+  "coast": {
+    "wrangler_config": "%APPDATA%\\xdg.config-coast",
+    "account_id": "<account id>"
+  }
+}
+```
+
+### How it sorts what it finds
+
+Every request gets a label first (`classify.py`):
+
+| Label | Means |
+|---|---|
+| Expected | You, your uptime monitors, crawlers Cloudflare has verified (Googlebot, Bingbot), radio players on the stream, and anything on your expected list |
+| Normal | An ordinary visitor |
+| Probe | A path only bots ask for, like `/.env`, `/.git/config` or `/wp-login.php` |
+| Injection | SQL injection, path traversal or script tags in the path, checked after decoding it twice, or a very long or heavily encoded path |
+| Scanner | A user agent naming a tool such as sqlmap, Nikto or zgrab |
+| Unusual method | Something like PROPFIND, or DELETE on a site that never uses it |
+| Failed login, Server error | What they say |
+
+Then requests are grouped into **incidents** (`incidents.py`). One incident is one visitor on one site, or one thing happening to a whole site. A scan of 300 paths is one incident, not 300 alerts. Each incident is in one of four tiers:
+
+| Tier | What puts it there | Notifies you? |
+|---|---|---|
+| **Act now** | A probe that got a real answer (a 200 for `/.git/config`), password guessing, an attack-looking request that made a site fail, a site down or throwing server errors | Yes |
+| **Worth a look** | An injection attempt that was refused, a fast 404 scan, a traffic spike, an unusual method that worked, a first visitor from a new country | No, it waits on the Incidents page |
+| **Background noise** | Routine bot probes and scanners your site already turned away | No |
+| **Expected** | Traffic you expect. It never becomes an incident | No |
+
+Every incident page answers three questions in plain English: what happened, is this a problem, and what to do. It also has the example paths, status codes, network and country, a link to its requests, and buttons to acknowledge, snooze, resolve, ignore, or mark the visitor as expected.
+
+Some rules that keep it calm:
+
+- **Wait for a second request.** One odd request waits for three before it can notify you, unless it is already certain, like an exposed file or a failing site.
+- **Act now stays put.** It stays open until you deal with it, so nothing serious disappears overnight. Everything else resolves itself after 30 quiet minutes.
+- **Came back.** If the same visitor returns within a day, the old incident reopens and says so, instead of starting a new one.
+- **Snooze means until it gets worse.** A snoozed incident wakes up only if it moves up a tier.
+- **Fake crawlers.** A request claiming to be Googlebot that Cloudflare didn't verify is labelled as a claim, not trusted.
+
+### Notifications
+
+Only Act now incidents notify, and only once each. There is at most one notification every 10 minutes and six an hour; anything that arrives in between goes out together as one summary. Nothing is shown during quiet hours (23:00 to 08:00 by default), and one summary arrives when they end. Clicking a notification opens the incident.
+
+log-watch tries a normal Windows toast first. On my laptop Windows notifications are switched off for every app by a group policy, so it falls back to its own small popup in the bottom right corner (`popup.py`, plain tkinter). Settings shows which one is in use and has a Send a test notification button.
+
+### The screens
+
+- **Overview:** one line that says whether anything needs you, a 24 hour chart per site (expected traffic, visitors, flagged requests and server errors in 15 minute bars, with a marker for each incident), the incidents that matter most first, the top sources and the health of each connection.
+- **Incidents:** Needs you, Act now, Worth a look, Background noise, and Resolved and ignored, filterable by site.
+- **Sites:** each site's day, what is expected there, and its open incidents.
+- **Requests:** every saved request, searchable by text, site, label, status and IP.
+- **Settings:** quiet hours, notifications, retention, the expected list, start at login, and the original log checker.
+
+It has light and dark themes, works with the keyboard, and fits a narrow window. The pages refresh themselves every 15 seconds unless you are in the middle of something.
+
+### Demo mode
+
+```powershell
+python dashboard.py --demo --open
+```
+
+Demo mode fills a separate database with a made-up day across all six sites: everyday visitors, radio listeners, crawlers and monitors, and a handful of planted incidents (an exposed `.git/config`, sqlmap crashing the Shopify app, a burst of server errors, a shared link, new countries). Every IP is from the documentation ranges and every network name is invented, which is how the screenshot above was made.
+
+## The command line
 
 You need Python 3.10 or newer.
 
@@ -32,9 +128,7 @@ Run the tests with:
 python -m pytest
 ```
 
-## What you get
-
-This is the real output from the sample log, copied from my terminal:
+This is the real output from the sample log:
 
 ```
 log-watch summary for samples/access.log
@@ -65,87 +159,25 @@ IPs caught by more than one check
 Report written to report.md
 ```
 
-It also writes a Markdown report ([example](docs/example-report.md)) and, if you ask, a CSV file or a SQLite database of the findings.
+It also writes a Markdown report ([example](docs/example-report.md)) and, if you ask, a CSV file or a SQLite database of the findings. The same check is on the monitor's Settings page as Check a log file.
 
-## Live mode
-
-Live mode checks each request as it arrives and prints an alert the first time an IP crosses a limit, once per check and IP. Press Ctrl+C to stop it.
-
-Follow a log file that a server is still writing to:
+### Live mode in the terminal
 
 ```powershell
 python log_watch.py /var/log/nginx/access.log --follow
-```
-
-Watch Cloudflare Workers live. This runs `wrangler tail` for each Worker, so wrangler has to be logged in to the account the Workers are on:
-
-```powershell
 python log_watch.py --cloudflare jamie-parr
 python log_watch.py --cloudflare coast-stream coast-history --wrangler-config "$env:APPDATA\xdg.config-coast" --account-id <account id>
 ```
 
-`--wrangler-config` points at a second wrangler login, for Workers on another account, and `--account-id` says which account to use. Each request is turned into the same dictionary a log line becomes (the visitor's IP comes from the `CF-Connecting-IP` header), so all four checks work on it unchanged.
+This prints an alert the first time an IP crosses a limit, once per check and IP, and saves to `output/` (gitignored, because it's real traffic). The monitor has replaced it for everyday use.
 
-Live mode saves to `output/`, which is gitignored because it's real traffic: `alerts.txt`, and for Cloudflare a `requests.log` in the normal combined format, so you can run the full report on it afterwards with `python log_watch.py output/requests.log`.
+One thing I had to change on my own site: a Worker with static assets serves pages without running the Worker's code, so the tail never saw requests for `/.env` and the like. Setting `runWorkerFirst: true` sends every request through the Worker, which then hands pages to the assets as before.
 
-Replaying the sample log into a file while live mode follows it gives:
+### What the checker found on my own sites
 
-```
-Watching live.log (press Ctrl+C to stop)
-ALERT 08:40:00  Probe paths            198.51.100.200   Asked for /wp-login.php
-ALERT 09:12:00  Brute force login      192.0.2.66       5 failed logins within 300 seconds
-ALERT 10:30:00  404 burst (scanning)   203.0.113.99     10 missing pages within 60 seconds
-ALERT 11:45:00  Scanner user agent     192.0.2.150      User agent names sqlmap
-ALERT 12:20:00  Scanner user agent     192.0.2.77       User agent names nikto
-ALERT 12:20:00  Probe paths            192.0.2.77       Asked for /cgi-bin/test.cgi
-ALERT 12:20:00  404 burst (scanning)   192.0.2.77       10 missing pages within 60 seconds
-```
+I ran live mode for about 45 minutes on the evening of 7 December 2026 against the six Workers. It checked 373 requests, nearly all of them radio listeners and Coast's own once-a-minute song recorder, and raised two alerts. Both were bots looking for WordPress on sites that don't run it: a POST to `/xmlrpc.php` on jamieparr.dev (answered 405) and a request for `/wp-admin/install.php?step=1` on ringpull.app (answered 404). That second one came from a Cloudflare IP, so it most likely came through someone else's Worker: a reminder that the IP in a log isn't always the person behind it. Both of those are Background noise in the monitor. The real requests stay on my laptop; none of them are in this repo.
 
-The counts are the limits (5, 10), not the totals: live mode tells you the moment someone crosses the line, and the normal report tells you the whole story afterwards.
-
-One thing I had to change on my own site: a Worker with static assets serves pages without running the Worker's code, so `wrangler tail` never saw requests for `/.env` and the like. Setting `runWorkerFirst: true` sends every request through the Worker, which then hands pages to the assets as before.
-
-### What it found on my own sites
-
-I ran it for about 45 minutes on the evening of 7 December 2026 against six Workers: this portfolio, three of Coast Internet Radio's (the stream, the song history and now playing), and Ringpull's two. It checked 373 requests, nearly all of them radio listeners and Coast's own once-a-minute song recorder, and raised two alerts. Both were bots looking for WordPress on sites that don't run it:
-
-- 19 minutes in, a POST to `/xmlrpc.php` on jamieparr.dev, with a user agent claiming to be Jetpack. `xmlrpc.php` is WordPress's remote login endpoint and a favourite for password guessing. The site answered 405.
-- 25 minutes in, a request for `/wp-admin/install.php?step=1` on ringpull.app. That's a bot looking for a WordPress site that was never finished being set up, so it can take it over. It got a 404. The IP it came from belongs to Cloudflare itself, so the request most likely came through someone else's Worker: a reminder that the IP in a log isn't always the person behind it.
-
-No brute force, no 404 bursts and no named scanner tools in that window. On small sites the background noise is mostly one-off probes, so the probe path check is the one that earns its keep. The real requests stay on my laptop; none of them are in this repo.
-
-## Dashboard
-
-![The log-watch dashboard replaying the sample log](docs/dashboard.png)
-
-The dashboard is a small Flask app that runs on your own computer and only listens on `127.0.0.1`. It has three pages:
-
-- **Live**: tick the sites to watch and press Start watching. It shows requests per site, alerts newest first (time, check, IP, site and detail) and the latest requests. The page asks the app for new numbers every 2.5 seconds with a plain `fetch`, and Stop ends every `wrangler tail` process.
-- **Check a log**: run the four checks over a sample log or a file of your own and get the same summary as the command line, plus a CSV download.
-- **History**: every alert the Live page has raised, saved to SQLite with `save_db.py`.
-
-Start it with:
-
-```powershell
-python dashboard.py --open
-```
-
-or double-click `start-dashboard.ps1` (right-click, Run with PowerShell). It uses port 8766. `python dashboard.py --demo` replays the fake sample log instead of watching real sites, which is how the screenshot above was made.
-
-Workers on a second Cloudflare account need that account's wrangler login. Put it in an `accounts.json` beside `dashboard.py` (it's gitignored):
-
-```json
-{
-  "coast": {
-    "wrangler_config": "%APPDATA%\\xdg.config-coast",
-    "account_id": "<account id>"
-  }
-}
-```
-
-The list of sites, and which account each is on, is `SITES` at the top of `dashboard.py`.
-
-## What it checks
+## What the original checks look for
 
 | Check | What sets it off | Default limit |
 |---|---|---|
@@ -154,7 +186,7 @@ The list of sites, and which account each is on, is `SITES` at the top of `dashb
 | Probe paths | Asking for paths like `/.env`, `/wp-admin`, `/phpmyadmin` or `/.git` that only bots ask for | any |
 | Scanner user agent | A user agent naming a known tool such as sqlmap, Nikto or nmap | any |
 
-The limits are constants at the top of `detectors.py` and can be changed from the command line.
+The limits are constants at the top of `detectors.py` and can be changed from the command line. The monitor uses the same limits for password guessing and 404 scans.
 
 ## The sample logs
 
@@ -166,38 +198,39 @@ Everything in `samples/` is fake. It was generated, and every IP is from the ran
 
 ## What it can't do
 
-- It only catches attackers who are fast enough or obvious enough. Someone guessing one password every ten minutes, or spreading guesses across a botnet, gets under the limits.
-- The user agent is whatever the client says it is, so any tool can pretend to be Chrome.
-- "A POST to a login page that doesn't redirect is a failure" fits most sites but not all. A site that answers good logins with 200 would need that rule changed.
-- If the server sits behind Cloudflare or a load balancer, the IP in the log might be the proxy's, not the visitor's. The server has to log the real one (for example from `CF-Connecting-IP`) for any of this to mean anything.
-- It reads the line by splitting on quotes, so a user agent with an escaped quote inside it would be read wrong.
-- It alerts but doesn't block anything. Blocking would mean a Cloudflare WAF rule or a firewall change, and a false positive would lock out a real visitor.
-- Live mode keeps its alert-once list and the last hour of requests in memory, so restarting it forgets what it has already seen.
-- `wrangler tail` only sees requests that reach a Worker. Pages served straight from static assets, or blocked earlier by Cloudflare's own firewall, never show up. On a busy Worker it also drops into sampling and skips some requests.
-- The dashboard has no login. It only listens on `127.0.0.1`, so other machines can't reach it, but anyone using this computer can.
-- `wrangler tail` is for watching, not keeping. Proper log storage on Cloudflare (Logpush) needs a paid plan, so live mode saves its own copy instead.
+- It alerts but doesn't block anything. Blocking would mean a Cloudflare WAF rule, and a false positive would lock out a real visitor.
+- It only sees requests that reach a Worker. Pages served straight from static assets, or blocked earlier by Cloudflare's own firewall, never show up. On a busy Worker Cloudflare samples the tail and skips some requests.
+- It only runs while the laptop is on. Anything that happens while it is off or asleep is missed, not caught up later, because the tail is live only. Proper log storage on Cloudflare (Logpush) needs a paid plan.
+- Slow attackers get under the limits: one password guess every ten minutes, or guesses spread across a botnet.
+- The user agent is whatever the client says it is. Only Cloudflare's verified bot check can be trusted.
+- "New country" and "traffic spike" need history to mean anything, so they stay quiet for the first hour and three days of watching a site.
+- The dashboard has no login. It only listens on `127.0.0.1`, so other machines can't reach it, and changes only come as JSON, which a page on another website can't send without the browser asking first. Anyone using this computer can still open it.
+- Some sites, like the radio stream and the now playing feed, are always busy. The monitor can flag one going silent (`quiet_minutes` in `sites.py`), but that is switched off until I know how quiet they get at night.
 
 ## What I'd add next
 
-- Read Render and gunicorn logs directly. Render's log API needs an API key, so that's a separate step.
+- Read Render and gunicorn logs too, for the two apps that aren't on Workers.
 - Spot the same failed logins coming from lots of IPs at once.
-- Send live alerts somewhere I'd actually see them, like an email or a phone notification, instead of only the dashboard or the terminal.
-- Keep running counts per IP in live mode instead of re-checking the last hour on every request, so it scales to a busy site.
-- Show a chart of requests over time on the Live page.
 - Check flagged IPs against a public blocklist.
+- Send Act now notifications to my phone as well.
+- Turn on the "site gone quiet" check once I have a week of normal traffic to set the limits from.
 
 ## Files
 
 | File | What's in it |
 |---|---|
-| `log_watch.py` | The command line tool you run, including the live mode loop |
-| `log_parser.py` | Turns each log line into a dictionary |
-| `detectors.py` | The four checks |
-| `live.py` | Live mode: checks one new request at a time and remembers what it has already alerted |
-| `cloudflare.py` | Runs `wrangler tail` and turns each Cloudflare Worker request into a log entry |
-| `report.py` | The console summary, Markdown report and CSV |
-| `save_db.py` | Optional: saves findings to SQLite with SQLAlchemy, and reads them back for the History page |
-| `dashboard.py` | The local web dashboard (Flask): Live, Check a log and History |
-| `templates/`, `static/` | The dashboard's pages, stylesheet and the small script that refreshes the Live page |
-| `start-dashboard.ps1` | Starts the dashboard without the terminal and opens it in your browser |
-| `tests/` | 74 pytest tests, including the dashboard's pages and start and stop with wrangler swapped for a fake, and a hand-made `wrangler tail` sample that only uses documentation IPs |
+| `dashboard.py` | The monitor's web pages (Flask) and how it starts |
+| `monitor.py` | Keeps the monitor running: the connections, the request queue, the timer for quiet incidents, sleep and network checks |
+| `cloudflare.py` | Connects to Cloudflare's tail for each Worker and turns each request into a log entry |
+| `classify.py` | Labels each request |
+| `incidents.py` | Groups requests into incidents and decides their tier |
+| `explain.py` | Writes the "what happened, is this a problem, what to do" text |
+| `notify.py`, `popup.py` | Decides when to notify and shows the toast or the popup |
+| `store.py` | Saves requests, incidents and settings to SQLite with SQLAlchemy |
+| `sites.py` | The six sites and what is expected on each |
+| `startup.py` | Adds or removes the Startup folder shortcut |
+| `demo.py` | The made-up day for demo mode |
+| `log_watch.py` | The command line tool, including live mode in the terminal |
+| `log_parser.py`, `detectors.py`, `live.py`, `report.py`, `save_db.py` | The original log checker: reading lines, the four checks, live mode, the report and the optional database |
+| `templates/`, `static/` | The pages, stylesheet and the small script that handles buttons and refreshes |
+| `tests/` | 155 pytest tests, covering the labels, incidents and tiers, the expected list, every check, reconnecting with a fake connection, retention, the notification limits and the pages. They only use documentation IPs |

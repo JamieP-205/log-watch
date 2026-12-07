@@ -1,31 +1,49 @@
 <!doctype html>
 <html lang="en-GB">
 <head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="color-scheme" content="light dark">
-<title>{% block title %}{% endblock %} - log-watch</title>
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M1 8h3l2-5 4 10 2-5h3' fill='none' stroke='%2324527a' stroke-width='2' stroke-linejoin='round'/%3E%3C/svg%3E">
-<link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}log-watch{% endblock %}{% if attention %} ({{ attention }}){% endif %}</title>
+  <link rel="icon" href="{{ url_for('static', filename='icon.svg') }}" type="image/svg+xml">
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+  <script>
+    // Pick the saved theme before the page draws, so it never flashes the wrong one
+    document.documentElement.dataset.theme = localStorage.getItem("theme") ||
+      (matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark");
+  </script>
 </head>
-<body>
+<body data-page="{{ page }}">
 <a class="skip" href="#main">Skip to content</a>
-<header class="top">
-  <div class="wrap top-row">
-    <a class="brand" href="{{ url_for('live_page') }}">
-      <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M1 8h3l2-5 4 10 2-5h3"/></svg>
-      log-watch
-    </a>
-    <nav aria-label="Pages">
-      <a href="{{ url_for('live_page') }}" {% if page == 'live' %}aria-current="page"{% endif %}>Live</a>
-      <a href="{{ url_for('check_page') }}" {% if page == 'check' %}aria-current="page"{% endif %}>Check a log</a>
-      <a href="{{ url_for('history_page') }}" {% if page == 'history' %}aria-current="page"{% endif %}>History</a>
-    </nav>
+<header class="bar">
+  <a class="mark" href="{{ url_for('overview_page') }}" aria-label="log-watch overview">
+    <svg viewBox="0 0 28 20" aria-hidden="true"><path d="M1 14h5l3-9 4 13 3-8 2 4h9"/></svg>
+    <span>log-watch</span>
+  </a>
+  <nav aria-label="Main">
+    <a href="{{ url_for('overview_page') }}" {% if page == 'overview' %}aria-current="page"{% endif %}>Overview</a>
+    <a href="{{ url_for('incidents_page') }}" {% if page == 'incidents' %}aria-current="page"{% endif %}>Incidents
+      <span class="count" id="nav-attention" {% if not attention %}hidden{% endif %}
+            aria-label="{{ attention }} need you now">{{ attention }}</span></a>
+    <a href="{{ url_for('sites_page') }}" {% if page == 'sites' %}aria-current="page"{% endif %}>Sites</a>
+    <a href="{{ url_for('requests_page') }}" {% if page == 'requests' %}aria-current="page"{% endif %}>Requests</a>
+    <a href="{{ url_for('settings_page') }}" {% if page == 'settings' %}aria-current="page"{% endif %}>Settings</a>
+  </nav>
+  <div class="bar-end">
+    <span class="watching {% if paused %}is-paused{% endif %}" id="watching">
+      <span class="pulse" aria-hidden="true"></span>
+      {% if demo %}Demo data{% elif paused %}Paused{% else %}Watching {{ SITES|length }} sites{% endif %}
+    </span>
+    <button class="quiet-button" type="button" data-pause="{{ 'false' if paused else 'true' }}">
+      {{ 'Resume' if paused else 'Pause' }}</button>
+    <button class="quiet-button theme" type="button" id="theme" aria-label="Switch light or dark theme">
+      <svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="4"/><path d="M10 1v3M10 16v3M1 10h3M16 10h3M3.6 3.6l2.1 2.1M14.3 14.3l2.1 2.1M3.6 16.4l2.1-2.1M14.3 5.7l2.1-2.1"/></svg>
+    </button>
   </div>
 </header>
-<main id="main" class="wrap">
-{% block content %}{% endblock %}
+<main id="main" tabindex="-1">
+{% block main %}{% endblock %}
 </main>
-{% block scripts %}{% endblock %}
+<div class="notice" id="notice" role="status" aria-live="polite"></div>
+<script src="{{ url_for('static', filename='app.js') }}"></script>
 </body>
 </html>

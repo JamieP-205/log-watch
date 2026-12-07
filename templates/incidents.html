@@ -1,0 +1,44 @@
+{% extends "base.html" %}
+{% import "macros.html" as m with context %}
+{% block title %}Incidents: log-watch{% endblock %}
+{% block main %}
+<div class="page-head">
+  <h1>Incidents</h1>
+  <p>Each incident is one visitor, or one problem with a site, grouped while it keeps happening.
+     Act now notifies you. Worth a look waits here. Background noise is routine and already handled.</p>
+</div>
+
+<div class="toolbar">
+  <nav class="views" aria-label="Incident views">
+    {% for key, item in views.items() %}
+      <a href="{{ url_for('incidents_page', view=key, site=site or None) }}" {% if key == view %}aria-current="page"{% endif %}
+         class="view view-{{ key }}">{{ item.name }} <span class="num">{{ counts[key] }}</span></a>
+    {% endfor %}
+  </nav>
+  <form method="get" class="filter-inline">
+    <input type="hidden" name="view" value="{{ view }}">
+    <label for="site-filter">Site</label>
+    <select id="site-filter" name="site" onchange="this.form.submit()">
+      <option value="">All sites</option>
+      {% for s in SITES %}<option value="{{ s.worker }}" {% if s.worker == site %}selected{% endif %}>{{ s.name }}</option>{% endfor %}
+    </select>
+    <noscript><button type="submit">Show</button></noscript>
+  </form>
+</div>
+
+{% if found %}
+  <ul class="incident-list roomy">{% for incident in found %}{{ m.incident_row(incident) }}{% endfor %}</ul>
+{% else %}
+  <div class="empty panel">
+    {% if view == 'attention' %}
+      <p class="empty-title">Nothing needs you.</p>
+      <p>When something does, it shows up here and, if it is serious, as a notification.</p>
+    {% elif view == 'noise' %}
+      <p class="empty-title">No background noise yet.</p>
+      <p>Bots probing for /.env or /wp-login.php land here once they have been turned away.</p>
+    {% else %}
+      <p class="empty-title">No incidents in this view.</p>
+    {% endif %}
+  </div>
+{% endif %}
+{% endblock %}

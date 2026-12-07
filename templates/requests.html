@@ -1,0 +1,56 @@
+{% extends "base.html" %}
+{% block title %}Requests: log-watch{% endblock %}
+{% block main %}
+<div class="page-head">
+  <h1>Requests</h1>
+  <p>Every request log-watch has seen in the last {{ retention }} days, newest first, with what it decided each one was.</p>
+</div>
+
+<form method="get" class="filters" role="search">
+  <div class="field grow">
+    <label for="q">Search</label>
+    <input id="q" name="q" type="search" value="{{ filters.q }}" placeholder="Path, IP, user agent or network">
+  </div>
+  <div class="field">
+    <label for="site">Site</label>
+    <select id="site" name="site">
+      <option value="">All sites</option>
+      {% for s in SITES %}<option value="{{ s.worker }}" {% if s.worker == filters.site %}selected{% endif %}>{{ s.name }}</option>{% endfor %}
+    </select>
+  </div>
+  <div class="field">
+    <label for="kind">What it is</label>
+    <select id="kind" name="kind">
+      <option value="">Anything</option>
+      <option value="flagged" {% if filters.kind == 'flagged' %}selected{% endif %}>Anything flagged</option>
+      {% for key, name in KIND_NAMES.items() %}<option value="{{ key }}" {% if key == filters.kind %}selected{% endif %}>{{ name }}</option>{% endfor %}
+    </select>
+  </div>
+  <div class="field">
+    <label for="status">Answer</label>
+    <select id="status" name="status">
+      <option value="">Any</option>
+      {% for code in ['2xx', '3xx', '4xx', '5xx'] %}<option {% if code == filters.status %}selected{% endif %}>{{ code }}</option>{% endfor %}
+    </select>
+  </div>
+  {% if filters.ip %}<input type="hidden" name="ip" value="{{ filters.ip }}">{% endif %}
+  <div class="field buttons">
+    <button type="submit" class="primary">Search</button>
+    <a href="{{ url_for('requests_page') }}">Clear</a>
+  </div>
+</form>
+
+<p class="result-line" aria-live="polite">
+  {{ "{:,}".format(total) }} request{{ '' if total == 1 else 's' }}{% if filters.ip %} from <span class="mono">{{ filters.ip }}</span>{% endif %}.
+  {% if pages > 1 %}Page {{ page_number }} of {{ pages }}.{% endif %}
+</p>
+
+{% include "_request_table.html" %}
+
+{% if pages > 1 %}
+<nav class="pager" aria-label="Pages">
+  {% if page_number > 1 %}<a href="{{ url_for('requests_page', page=page_number - 1, **filters) }}">Newer</a>{% endif %}
+  {% if page_number < pages %}<a href="{{ url_for('requests_page', page=page_number + 1, **filters) }}">Older</a>{% endif %}
+</nav>
+{% endif %}
+{% endblock %}

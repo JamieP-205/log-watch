@@ -1,0 +1,28 @@
+{% import "macros.html" as m with context %}
+{% if rows %}
+<div class="table-wrap">
+<table class="requests">
+  <thead>
+    <tr><th scope="col">Time</th><th scope="col">Site</th><th scope="col">Source</th><th scope="col">Request</th>
+        <th scope="col">Answer</th><th scope="col">What it is</th></tr>
+  </thead>
+  <tbody>
+  {% for row in rows %}
+    <tr class="row-{{ row.kind }}">
+      <td class="nowrap" title="{{ row.time|when }}">{{ row.time|when }}</td>
+      <td class="nowrap">{{ site_name(row.site) }}</td>
+      <td class="nowrap"><a class="mono" href="{{ url_for('requests_page', ip=row.ip) }}">{{ row.ip }}</a>
+        {% if row.country %}<span class="small">{{ row.country }}</span>{% endif %}</td>
+      <td class="path"><span class="method">{{ row.method }}</span> <span class="mono">{{ row.path }}</span>
+        {% if row.agent %}<span class="agent" title="{{ row.agent }}">{{ row.agent }}</span>{% endif %}</td>
+      <td>{{ m.status_code(row.status) }}</td>
+      <td>{{ m.kind(row.kind) }}{% if row.note %}<span class="note">{{ row.note }}</span>{% endif %}
+        {% if row.incident_id and page != 'incidents' %}<a class="small" href="{{ url_for('incident_page', incident_id=row.incident_id) }}">Incident</a>{% endif %}</td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+</div>
+{% else %}
+<p class="empty">No requests saved for this.</p>
+{% endif %}

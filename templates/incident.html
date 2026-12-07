@@ -1,0 +1,76 @@
+{% extends "base.html" %}
+{% import "macros.html" as m with context %}
+{% block title %}{{ incident.text.title }}: log-watch{% endblock %}
+{% block main %}
+<p class="crumb"><a href="{{ url_for('incidents_page') }}">Incidents</a></p>
+
+<article class="case case-{{ incident.tier }}">
+  <header class="case-head">
+    <div class="case-tags">
+      {{ m.tier(incident.tier) }}
+      {% for family in incident.text.families %}<span class="family">{{ family }}</span>{% endfor %}
+      <span class="state">{{ STATE_NAMES[incident.state] }}</span>
+      {% if incident.active %}<span class="live">Active now</span>{% endif %}
+      {% if incident.returned %}<span class="state">Came back after being resolved</span>{% endif %}
+    </div>
+    <h1>{{ incident.text.title }}</h1>
+  </header>
+
+  <dl class="answers">
+    <div><dt>What happened</dt><dd>{{ incident.text.what }}</dd></div>
+    <div><dt>Is this a problem?</dt><dd>{{ incident.text.problem }}</dd></div>
+    <div class="todo"><dt>What to do</dt><dd>{{ incident.text.todo }}</dd></div>
+  </dl>
+
+  <div class="actions" role="group" aria-label="Change this incident">
+    {% if incident.state in ['open', 'snoozed'] %}
+      <button type="button" class="primary" data-action="acknowledge" data-id="{{ incident.id }}">Acknowledge</button>
+    {% endif %}
+    {% if incident.state != 'resolved' %}
+      <button type="button" data-action="resolve" data-id="{{ incident.id }}">Resolve</button>
+    {% endif %}
+    {% if incident.state not in ['snoozed', 'resolved', 'ignored'] %}
+      <button type="button" data-action="snooze" data-id="{{ incident.id }}">Snooze until it gets worse</button>
+    {% endif %}
+    {% if incident.state != 'ignored' %}
+      <button type="button" data-action="ignore" data-id="{{ incident.id }}">Ignore</button>
+    {% endif %}
+    {% if incident.state in ['resolved', 'ignored', 'acknowledged'] %}
+      <button type="button" data-action="reopen" data-id="{{ incident.id }}">Reopen</button>
+    {% endif %}
+    {% if incident.ip and not is_expected %}
+      <button type="button" data-expect-ip="{{ incident.ip }}" data-label="Marked expected from incident {{ incident.id }}">
+        Treat {{ incident.ip }} as expected</button>
+    {% endif %}
+  </div>
+</article>
+
+<div class="split split-facts">
+  <section class="panel" aria-labelledby="requests-title">
+    <div class="panel-head">
+      <h2 id="requests-title">Requests in this incident</h2>
+      <span class="small">{{ total }} saved{% if total > rows|length %}, newest {{ rows|length }} shown{% endif %}</span>
+    </div>
+    {% include "_request_table.html" %}
+  </section>
+
+  <aside class="panel facts" aria-labelledby="facts-title">
+    <h2 id="facts-title">Facts</h2>
+    <dl>
+      <dt>Site</dt><dd>{{ site_name(incident.site) }}</dd>
+      {% if incident.ip %}
+        <dt>Source</dt><dd><a class="mono" href="{{ url_for('requests_page', ip=incident.ip) }}">{{ incident.ip }}</a></dd>
+        <dt>Network</dt><dd>{{ incident.as_org or 'Unknown' }}{% if incident.country %}, {{ incident.country }}{% endif %}</dd>
+        <dt>Seen before</dt><dd>{% if seen_before %}Yes, first on {{ first|when }}{% else %}No, first time{% endif %}</dd>
+        {% if incident.agent %}<dt>User agent</dt><dd class="mono wrap">{{ incident.agent }}</dd>{% endif %}
+      {% endif %}
+      <dt>First</dt><dd>{{ incident.first_seen|when }}</dd>
+      <dt>Last</dt><dd>{{ incident.last_seen|when }} ({{ incident.last_seen|ago }})</dd>
+      <dt>Requests</dt><dd>{{ incident.count }}, {{ incident.flagged }} flagged</dd>
+      <dt>Answers</dt>
+      <dd class="answers-list">{% for code, count in incident.statuses|dictsort %}{{ m.status_code(code|int) }} x {{ count }}{% if not loop.last %}<br>{% endif %}{% endfor %}</dd>
+      {% if incident.paths %}<dt>Paths</dt><dd class="mono wrap">{% for path in incident.paths %}{{ path }}<br>{% endfor %}</dd>{% endif %}
+    </dl>
+  </aside>
+</div>
+{% endblock %}

@@ -1,0 +1,101 @@
+{% extends "base.html" %}
+{% block title %}Settings: log-watch{% endblock %}
+{% block main %}
+<div class="page-head">
+  <h1>Settings</h1>
+</div>
+
+<div class="settings">
+<section class="panel" aria-labelledby="watch-title">
+  <h2 id="watch-title">Watching</h2>
+  <p>log-watch watches all {{ SITES|length }} sites all the time. Pausing closes every connection to Cloudflare until you resume.</p>
+  <div class="actions">
+    <button type="button" class="primary" data-pause="{{ 'false' if paused else 'true' }}">{{ 'Resume watching' if paused else 'Pause watching' }}</button>
+  </div>
+  <dl class="facts-inline">
+    <dt>Starts when you log in</dt>
+    <dd>{% if startup_installed %}Yes, from your Startup folder. Turn it off in Task Manager, Startup apps, or run <code>python startup.py remove</code>.
+        {% else %}No. Run <code>python startup.py install</code> in the project folder to turn it on.{% endif %}</dd>
+    <dt>Your IPs</dt>
+    <dd>{% if my_ips %}<span class="mono">{{ my_ips|join(', ') }}</span>. Requests from these are labelled as you, so your own visits never raise anything.
+        {% else %}Not known yet. log-watch asks Cloudflare which IP you are using every 10 minutes.{% endif %}</dd>
+  </dl>
+</section>
+
+<section class="panel" aria-labelledby="notify-title">
+  <h2 id="notify-title">Notifications</h2>
+  <p>Only Act now incidents notify you: at most one every 10 minutes and six an hour. Anything that arrives in between
+     is grouped into one summary. Nothing is shown during quiet hours; you get one summary when they end.</p>
+  <form class="settings-form" data-settings>
+    <label class="switch"><input type="checkbox" name="notifications" {% if settings.notifications %}checked{% endif %}> Notify me about Act now incidents</label>
+    <div class="field-row">
+      <div class="field"><label for="quiet_start">Quiet from</label><input id="quiet_start" name="quiet_start" type="time" value="{{ settings.quiet_start }}"></div>
+      <div class="field"><label for="quiet_end">until</label><input id="quiet_end" name="quiet_end" type="time" value="{{ settings.quiet_end }}"></div>
+    </div>
+    <button type="submit" class="primary">Save notification settings</button>
+  </form>
+  <dl class="facts-inline">
+    <dt>Windows notifications</dt>
+    <dd>{% if toast == 'Enabled' %}Allowed. log-watch uses normal Windows notifications.
+        {% elif toast.startswith('Disabled') %}Switched off on this PC ({{ toast }}), so log-watch shows its own popup in the bottom-right corner instead.
+        {% else %}{{ toast }}{% endif %}</dd>
+  </dl>
+  <div class="actions">
+    <button type="button" data-test-notification>Send a test notification</button>
+  </div>
+  <h3>Recent notifications</h3>
+  {% if sent %}
+  <ul class="plain-list">
+    {% for item in sent %}<li><span class="small">{{ item.time|when }}, {{ item.method }}</span> {{ item.title }}</li>{% endfor %}
+  </ul>
+  {% else %}<p class="small">None since log-watch started.</p>{% endif %}
+</section>
+
+<section class="panel wide" aria-labelledby="expected-title">
+  <h2 id="expected-title">Expected traffic</h2>
+  <p>Requests that match a rule here are labelled Expected and never raise an incident. Some are built in:
+     you, crawlers that Cloudflare has verified, uptime monitors, radio players on the stream, and pages polling now playing and song history.</p>
+  {% if rules %}
+  <table class="mini">
+    <thead><tr><th scope="col">Match</th><th scope="col">Value</th><th scope="col">Label</th><th scope="col">Site</th><th scope="col"><span class="visually-hidden">Remove</span></th></tr></thead>
+    <tbody>
+    {% for rule in rules %}
+      <tr><td>{{ {'ip': 'IP is', 'prefix': 'IP starts with', 'agent': 'User agent contains', 'path': 'Path starts with'}[rule.kind] }}</td>
+          <td class="mono">{{ rule.value }}</td><td>{{ rule.label }}</td><td>{{ site_name(rule.site) if rule.site else 'All sites' }}</td>
+          <td><button type="button" class="link" data-delete-rule="{{ rule.id }}">Remove</button></td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% else %}<p class="small">No rules of your own yet. You can also add one from any incident with "Treat as expected".</p>{% endif %}
+  <form class="rule-form" data-add-rule>
+    <div class="field"><label for="rule-kind">Match</label>
+      <select id="rule-kind" name="kind"><option value="ip">IP is</option><option value="prefix">IP starts with</option>
+        <option value="agent">User agent contains</option><option value="path">Path starts with</option></select></div>
+    <div class="field grow"><label for="rule-value">Value</label><input id="rule-value" name="value" required></div>
+    <div class="field grow"><label for="rule-label">Label</label><input id="rule-label" name="label" placeholder="For example: my phone"></div>
+    <div class="field"><label for="rule-site">Site</label>
+      <select id="rule-site" name="site"><option value="">All sites</option>
+        {% for s in SITES %}<option value="{{ s.worker }}">{{ s.name }}</option>{% endfor %}</select></div>
+    <div class="field buttons"><button type="submit" class="primary">Add rule</button></div>
+  </form>
+</section>
+
+<section class="panel" aria-labelledby="data-title">
+  <h2 id="data-title">Data</h2>
+  <form class="settings-form" data-settings>
+    <div class="field"><label for="retention">Keep requests for (days)</label>
+      <input id="retention" name="retention_days" type="number" min="1" max="365" value="{{ settings.retention_days }}"></div>
+    <button type="submit">Save</button>
+  </form>
+  <dl class="facts-inline">
+    <dt>Database</dt><dd class="mono wrap">{{ db_path }}</dd>
+  </dl>
+</section>
+
+<section class="panel" aria-labelledby="check-title">
+  <h2 id="check-title">Check a log file</h2>
+  <p>Run the original four checks over an Apache or nginx log file, separate from the live monitor.</p>
+  <a class="button" href="{{ url_for('check_page') }}">Check a log file</a>
+</section>
+</div>
+{% endblock %}

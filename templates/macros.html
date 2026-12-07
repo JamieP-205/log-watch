@@ -1,0 +1,67 @@
+{# Small pieces used on several pages #}
+
+{% macro tier(name) -%}
+<span class="tier tier-{{ name }}"><span class="glyph" aria-hidden="true"></span>{{ TIER_NAMES[name] }}</span>
+{%- endmacro %}
+
+{% macro kind(name) -%}
+<span class="kind kind-{{ name }}">{{ KIND_NAMES.get(name, name) }}</span>
+{%- endmacro %}
+
+{% macro health(info) -%}
+{% set state = info.get('state') or 'stopped' %}
+<span class="health health-{{ state }}"><span class="dot" aria-hidden="true"></span>{{ HEALTH_NAMES.get(state, state) }}</span>
+{%- endmacro %}
+
+{% macro status_code(code) -%}
+<span class="code code-{{ (code // 100) if code else 0 }}xx">{{ code }}</span>
+{%- endmacro %}
+
+{# One site's 24 hours as bars. Each bar stacks expected, visitors, flagged and errors. #}
+{% macro ribbon(row, buckets, height=44) -%}
+{% set width = buckets * 10 %}
+<svg class="ribbon" viewBox="0 -10 {{ width }} {{ height + 10 }}" preserveAspectRatio="none" role="img"
+     aria-label="{{ row.site.name }}: {{ row.total }} requests in the last 24 hours, busiest 15 minutes had {{ row.peak }}">
+  <line class="base" x1="0" x2="{{ width }}" y1="{{ height }}" y2="{{ height }}"/>
+  {% for bar in row.bars if bar.total %}
+    {% set y = namespace(top=height) %}
+    <g><title>{{ bar.label }}: {{ bar.total }} requests ({{ bar.counts.flagged }} flagged, {{ bar.counts.errors }} errors)</title>
+    {% for part in ['expected', 'normal', 'flagged', 'errors'] if bar.counts[part] %}
+      {% set h = [bar.counts[part] * bar.scale * height / 100, 1.5]|max %}
+      {% set y.top = y.top - h %}
+      <rect class="seg-{{ part }}" x="{{ bar.x * 10 + 1 }}" y="{{ y.top }}" width="8" height="{{ h }}"/>
+    {% endfor %}</g>
+  {% endfor %}
+  {% for pin in row.pins %}
+    <a href="{{ url_for('incident_page', incident_id=pin.id) }}" aria-label="{{ TIER_NAMES[pin.tier] }}: {{ pin.title }}">
+      <title>{{ TIER_NAMES[pin.tier] }}: {{ pin.title }}</title>
+      <path class="pin pin-{{ pin.tier }}" d="M{{ pin.x * 10 + 5 }} -1 l-5 -8 h10 z"/>
+    </a>
+  {% endfor %}
+</svg>
+{%- endmacro %}
+
+{% macro incident_row(incident, compact=False) -%}
+<li class="incident incident-{{ incident.tier }} state-{{ incident.state }}">
+  <a href="{{ url_for('incident_page', incident_id=incident.id) }}">
+    <span class="edge" aria-hidden="true"></span>
+    <span class="incident-main">
+      <span class="incident-title">{{ incident.text.title }}</span>
+      <span class="incident-meta">
+        {{ tier(incident.tier) }}
+        {% for family in incident.text.families %}<span class="family">{{ family }}</span>{% endfor %}
+        <span>{{ site_name(incident.site) }}</span>
+        {% if incident.ip %}<span class="mono">{{ incident.ip }}</span>{% endif %}
+        {% if incident.country %}<span>{{ incident.country }}</span>{% endif %}
+      </span>
+      {% if not compact %}<span class="incident-what">{{ incident.text.what }}</span>{% endif %}
+    </span>
+    <span class="incident-side">
+      <span class="when">{% if incident.active %}<span class="live">Active</span>{% else %}{{ incident.last_seen|ago }}{% endif %}</span>
+      <span class="small">{{ incident.count }} request{{ '' if incident.count == 1 else 's' }}</span>
+      {% if incident.state != 'open' %}<span class="state">{{ STATE_NAMES[incident.state] }}</span>{% endif %}
+      {% if incident.returned %}<span class="state">Came back</span>{% endif %}
+    </span>
+  </a>
+</li>
+{%- endmacro %}
