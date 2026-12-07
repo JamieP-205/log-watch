@@ -86,13 +86,13 @@ log-watch tries a normal Windows toast first. On my laptop Windows notifications
 
 ### The screens
 
-- **Overview:** one line that says whether anything needs you, a 24 hour chart per site (expected traffic, visitors, flagged requests and server errors in 15 minute bars, with a marker for each incident), the incidents that matter most first, the top sources and the health of each connection.
+- **Overview:** one column, read top to bottom. First the answer (all clear, or how many things need you) with the day's totals. Then the incidents that need you, worst first. Then one table row per site: whether it is connected, when it last had a request, a 24 hour chart (visitors, expected traffic, flagged requests and server errors in 15 minute bars, with a marker for each incident) and its totals. Last, who is visiting, most flagged first.
 - **Incidents:** Needs you, Act now, Worth a look, Background noise, and Resolved and ignored, filterable by site.
 - **Sites:** each site's day, what is expected there, and its open incidents.
 - **Requests:** every saved request, searchable by text, site, label, status and IP.
 - **Settings:** quiet hours, notifications, retention, the expected list, start at login, and the original log checker.
 
-It has light and dark themes, works with the keyboard, and fits a narrow window. The pages refresh themselves every 15 seconds unless you are in the middle of something.
+It is black by default, with a light theme too. Colour only means something: red for Act now and server errors, amber for Worth a look, green for healthy or expected traffic. It works with the keyboard, and fits a narrow window. The pages refresh themselves every 15 seconds unless you are in the middle of something.
 
 ### Demo mode
 
