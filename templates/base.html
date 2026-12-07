@@ -8,8 +8,7 @@
   <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
   <script>
     // Pick the saved theme before the page draws, so it never flashes the wrong one
-    document.documentElement.dataset.theme = localStorage.getItem("theme") ||
-      (matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark");
+    document.documentElement.dataset.theme = localStorage.getItem("theme") || "dark";
   </script>
 </head>
 <body data-page="{{ page }}">
