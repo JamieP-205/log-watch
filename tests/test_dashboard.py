@@ -46,13 +46,13 @@ def test_every_page_loads_when_empty(client, path):
 
 def test_overview_says_all_quiet_when_nothing_needs_you(client):
     page = client.get("/").data.decode("utf-8")
-    assert "All quiet across 6 sites." in page
+    assert "All quiet" in page and "All 6 sites are up" in page
 
 
 def test_overview_and_incident_page_show_an_act_now_incident(client):
     incident_id = exposed_probe()
     page = client.get("/").data.decode("utf-8")
-    assert "1 thing needs you." in page
+    assert "1 thing needs you" in page
     page = client.get(f"/incidents/{incident_id}").data.decode("utf-8")
     assert "/.git/config" in page
     assert "203.0.113.7" in page

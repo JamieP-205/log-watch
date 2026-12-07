@@ -29,13 +29,13 @@
     {% for part in ['expected', 'normal', 'flagged', 'errors'] if bar.counts[part] %}
       {% set h = [bar.counts[part] * bar.scale * height / 100, 1.5]|max %}
       {% set y.top = y.top - h %}
-      <rect class="seg-{{ part }}" x="{{ bar.x * 10 + 1 }}" y="{{ y.top }}" width="8" height="{{ h }}"/>
+      <rect class="seg-{{ part }}" x="{{ bar.x * 10 + 1.5 }}" y="{{ y.top }}" width="7" height="{{ h }}" rx="1.5"/>
     {% endfor %}</g>
   {% endfor %}
   {% for pin in row.pins %}
     <a href="{{ url_for('incident_page', incident_id=pin.id) }}" aria-label="{{ TIER_NAMES[pin.tier] }}: {{ pin.title }}">
       <title>{{ TIER_NAMES[pin.tier] }}: {{ pin.title }}</title>
-      <path class="pin pin-{{ pin.tier }}" d="M{{ pin.x * 10 + 5 }} -1 l-5 -8 h10 z"/>
+      <circle class="pin pin-{{ pin.tier }}" cx="{{ pin.x * 10 + 5 }}" cy="-5" r="4"/>
     </a>
   {% endfor %}
 </svg>
@@ -44,24 +44,23 @@
 {% macro incident_row(incident, compact=False) -%}
 <li class="incident incident-{{ incident.tier }} state-{{ incident.state }}">
   <a href="{{ url_for('incident_page', incident_id=incident.id) }}">
-    <span class="edge" aria-hidden="true"></span>
+    <span class="icon" aria-hidden="true"></span>
     <span class="incident-main">
       <span class="incident-title">{{ incident.text.title }}</span>
-      <span class="incident-meta">
-        {{ tier(incident.tier) }}
-        {% for family in incident.text.families %}<span class="family">{{ family }}</span>{% endfor %}
-        <span>{{ site_name(incident.site) }}</span>
-        {% if incident.ip %}<span class="mono">{{ incident.ip }}</span>{% endif %}
-        {% if incident.country %}<span>{{ incident.country }}</span>{% endif %}
-      </span>
+      <span class="incident-meta">{{ tier(incident.tier) }}
+        {%- for family in incident.text.families %} &middot; {{ family }}{% endfor %}
+        &middot; {{ site_name(incident.site) }}
+        {%- if incident.ip %} &middot; <span class="mono">{{ incident.ip }}</span>{% endif %}
+        {%- if incident.country %} {{ incident.country }}{% endif %}</span>
       {% if not compact %}<span class="incident-what">{{ incident.text.what }}</span>{% endif %}
     </span>
     <span class="incident-side">
       <span class="when">{% if incident.active %}<span class="live">Active</span>{% else %}{{ incident.last_seen|ago }}{% endif %}</span>
-      <span class="small">{{ incident.count }} request{{ '' if incident.count == 1 else 's' }}</span>
-      {% if incident.state != 'open' %}<span class="state">{{ STATE_NAMES[incident.state] }}</span>{% endif %}
-      {% if incident.returned %}<span class="state">Came back</span>{% endif %}
+      <span>{{ incident.count }} request{{ '' if incident.count == 1 else 's' }}
+        {%- if incident.state != 'open' %} &middot; {{ STATE_NAMES[incident.state] }}{% endif %}
+        {%- if incident.returned %} &middot; came back{% endif %}</span>
     </span>
+    <span class="chev" aria-hidden="true"></span>
   </a>
 </li>
 {%- endmacro %}

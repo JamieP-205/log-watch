@@ -3,49 +3,51 @@
 {% block title %}Overview: log-watch{% endblock %}
 {% block main %}
 {# One column, read top to bottom: the answer, what needs you, each site, who is visiting. #}
-<section class="status {{ 'status-act' if open_act else ('status-warn' if broken else 'status-ok') }}" aria-labelledby="verdict">
-  <div class="status-text">
-    <p class="status-label">
-      <span class="status-dot" aria-hidden="true"></span>
-      {% if open_act %}Needs you{% elif broken %}Some sites not reporting{% elif paused %}Paused{% else %}All clear{% endif %}
-    </p>
-    <h1 id="verdict">
-      {% if open_act %}{{ open_act|length }} {{ 'thing needs' if open_act|length == 1 else 'things need' }} you.
-      {% elif broken %}{{ broken }} of {{ SITES|length }} sites not reporting.
-      {% elif paused %}Watching is paused.
-      {% else %}All quiet across {{ SITES|length }} sites.{% endif %}
-    </h1>
-    <p class="status-sub">
-      {% if open_act %}{{ open_act[0].text.title }}{% if open_act|length > 1 %}, and {{ open_act|length - 1 }} more{% endif %}.
-        <a href="{{ url_for('incidents_page', view='act') }}">See what to do</a>
-      {% elif broken %}log-watch is reconnecting on its own. The Sites table below says which and why.
-      {% elif flagged %}Nothing has needed you in the last 24 hours. The {{ flagged }} suspicious request{{ ' was' if flagged == 1 else 's were' }} refused by your sites.
-      {% else %}Nothing has needed you in the last 24 hours.{% endif %}
-    </p>
-  </div>
-  <dl class="stats">
-    <div><dt>Requests</dt><dd>{{ "{:,}".format(requests) }}</dd><span>last 24 hours</span></div>
-    <div><dt>Flagged</dt><dd>{{ "{:,}".format(flagged) }}</dd><span>looked suspicious</span></div>
-    <div class="{{ 'is-hot' if errors }}"><dt>Server errors</dt><dd>{{ "{:,}".format(errors) }}</dd><span>your sites failed</span></div>
-    <div><dt>Bot noise</dt><dd>{{ "{:,}".format(noise) }}</dd><span>turned away, ignore</span></div>
-  </dl>
+<section class="status {{ 'status-act' if open_act else ('status-warn' if broken else ('status-paused' if paused else 'status-ok')) }}" aria-labelledby="verdict">
+  <span class="status-icon" aria-hidden="true">
+    {% if open_act or broken %}<svg viewBox="0 0 24 24"><path d="M12 6v8M12 18.5v.01"/></svg>
+    {% elif paused %}<svg viewBox="0 0 24 24"><path d="M9 6v12M15 6v12"/></svg>
+    {% else %}<svg viewBox="0 0 24 24"><path d="M5.5 12.5l4.2 4.2L18.5 7.5"/></svg>{% endif %}
+  </span>
+  <h1 id="verdict">
+    {% if open_act %}{{ open_act|length }} {{ 'thing needs' if open_act|length == 1 else 'things need' }} you
+    {% elif broken %}{{ broken }} of {{ SITES|length }} sites not reporting
+    {% elif paused %}Watching is paused
+    {% else %}All quiet{% endif %}
+  </h1>
+  <p class="status-sub">
+    {% if open_act %}{{ open_act[0].text.title }}{% if open_act|length > 1 %}, and {{ open_act|length - 1 }} more{% endif %}.
+      <a href="{{ url_for('incidents_page', view='act') }}">See what to do</a>
+    {% elif broken %}log-watch is reconnecting on its own. Your sites, below, says which and why.
+    {% elif paused %}Nothing is being watched until you press Resume.
+    {% else %}All {{ SITES|length }} sites are up. Nothing has needed you in the last 24 hours.{% endif %}
+  </p>
 </section>
+
+<dl class="stats" aria-label="Last 24 hours">
+  <div><dt>Requests</dt><dd>{{ "{:,}".format(requests) }}</dd><span>last 24 hours</span></div>
+  <div><dt>Flagged</dt><dd>{{ "{:,}".format(flagged) }}</dd><span>refused or worth a look</span></div>
+  <div class="{{ 'is-hot' if errors }}"><dt>Server errors</dt><dd>{{ "{:,}".format(errors) }}</dd><span>times a site failed</span></div>
+  <div><dt>Bot noise</dt><dd>{{ "{:,}".format(noise) }}</dd><span>routine, already handled</span></div>
+</dl>
 
 <section class="block" aria-labelledby="ranked-title">
   <div class="block-head">
     <h2 id="ranked-title">Needs you</h2>
-    <a href="{{ url_for('incidents_page') }}">All incidents &rarr;</a>
+    <a href="{{ url_for('incidents_page') }}">All incidents</a>
   </div>
   {% if ranked %}
     <ul class="incident-list">{% for incident in ranked %}{{ m.incident_row(incident, compact=True) }}{% endfor %}</ul>
   {% else %}
-    <p class="all-clear">
-      <span class="tick" aria-hidden="true"></span>
-      Nothing open.
-      {% if noise %}<span class="muted">{{ noise }} routine bot probe{{ '' if noise == 1 else 's' }} were turned away by your sites.
-        <a href="{{ url_for('incidents_page', view='noise') }}">See them</a></span>
-      {% else %}<span class="muted">No suspicious traffic in the last 24 hours.</span>{% endif %}
-    </p>
+    <div class="group">
+      <p class="all-clear">
+        <span class="tick" aria-hidden="true"></span>
+        <span><strong>Nothing open.</strong>
+        {% if noise %}<span class="muted">{{ noise }} routine bot probe{{ '' if noise == 1 else 's' }} turned away.
+          <a href="{{ url_for('incidents_page', view='noise') }}">Show</a></span>
+        {% else %}<span class="muted">No suspicious traffic in the last 24 hours.</span>{% endif %}</span>
+      </p>
+    </div>
   {% endif %}
 </section>
 
@@ -59,7 +61,7 @@
       <li><span class="key seg-errors"></span>Errors</li>
     </ul>
   </div>
-  <div class="site-table" role="table" aria-label="Each site over the last 24 hours">
+  <div class="site-table group" role="table" aria-label="Each site over the last 24 hours">
     <div class="st-row st-head" role="row">
       <span role="columnheader">Site</span>
       <span role="columnheader">Last 24 hours</span>
@@ -74,7 +76,7 @@
       <span class="st-site" role="cell">
         <a href="{{ url_for('requests_page', site=row.site.worker) }}">{{ row.site.name }}</a>
         <span class="st-health">{{ m.health(info) }}
-          <span class="muted">{% if info.get('reason') %}{{ info.reason }}{% elif info.get('last') or t.get('last') %}last request {{ (info.get('last') or t.get('last'))|ago }}{% else %}no requests in 24 hours{% endif %}</span></span>
+          <span class="muted">{% if info.get('reason') %}{{ info.reason }}{% elif info.get('last') or t.get('last') %}{{ (info.get('last') or t.get('last'))|ago }}{% else %}no requests in 24 hours{% endif %}</span></span>
       </span>
       <span class="st-chart" role="cell">{{ m.ribbon(row, buckets) }}</span>
       <span class="num st-big" role="cell">{{ "{:,}".format(t.get('requests', 0)) }}</span>
@@ -93,7 +95,7 @@
 <section class="block" aria-labelledby="sources-title">
   <div class="block-head">
     <h2 id="sources-title">Who is visiting</h2>
-    <span class="muted">most flagged first, your own expected traffic left out</span>
+    <span class="muted">Most flagged first. Your own and expected traffic left out.</span>
   </div>
   {% if sources %}
   <div class="table-wrap">
@@ -114,6 +116,6 @@
     </tbody>
   </table>
   </div>
-  {% else %}<p class="muted">No visitors yet in the last 24 hours.</p>{% endif %}
+  {% else %}<div class="group"><p class="all-clear muted">No visitors yet in the last 24 hours.</p></div>{% endif %}
 </section>
 {% endblock %}
