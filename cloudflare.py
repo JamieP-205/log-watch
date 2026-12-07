@@ -10,9 +10,13 @@ import os
 import queue
 import shutil
 import subprocess
+import sys
 import threading
 from datetime import datetime, timezone
 from urllib.parse import urlsplit
+
+# Stops a black console window opening for each wrangler process on Windows
+NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 
 
 def event_to_entry(event):
@@ -92,6 +96,14 @@ def tail_command(worker):
     return [npx, "--yes", "wrangler", "tail", worker, "--format", "json"]
 
 
+def error_output():
+    """Where wrangler's own messages go. Normally the terminal, but with pythonw
+    (no console window) there is no terminal, so they are thrown away instead."""
+    if sys.stderr is None:
+        return subprocess.DEVNULL
+    return None
+
+
 def read_worker(process, events):
     """Read one wrangler process's output and put each event on the shared queue."""
     for event in read_events(process.stdout):
@@ -99,13 +111,15 @@ def read_worker(process, events):
     events.put(None)    # tells tail_entries this Worker has stopped
 
 
-def tail_entries(workers, config_folder="", account_id=""):
+def tail_entries(workers, config_folder="", account_id="", processes=None):
     """Start wrangler tail for each Worker and give back each request as a log entry.
 
     Each Worker gets its own wrangler process and its own thread, and they all
     put events on one queue, so one slow Worker doesn't hold up the others.
     config_folder picks a different wrangler login, for Workers on another account,
     and account_id says which account to use when a login can see more than one.
+    processes is an optional list the wrangler processes are added to, so the
+    dashboard can stop them from another thread.
     """
     settings = dict(os.environ)
     if config_folder != "":
@@ -113,11 +127,14 @@ def tail_entries(workers, config_folder="", account_id=""):
     if account_id != "":
         settings["CLOUDFLARE_ACCOUNT_ID"] = account_id
 
+    if processes is None:
+        processes = []
+
     events = queue.Queue()
-    processes = []
     for worker in workers:
         process = subprocess.Popen(tail_command(worker), stdout=subprocess.PIPE,
-                                   text=True, encoding="utf-8", errors="replace", env=settings)
+                                   text=True, encoding="utf-8", errors="replace", env=settings,
+                                   stdin=subprocess.DEVNULL, stderr=error_output(), creationflags=NO_WINDOW)
         processes.append(process)
         thread = threading.Thread(target=read_worker, args=(process, events), daemon=True)
         thread.start()
@@ -133,5 +150,20 @@ def tail_entries(workers, config_folder="", account_id=""):
             if entry is not None:
                 yield entry
     finally:
-        for process in processes:
+        stop_processes(processes)
+
+
+def stop_processes(processes):
+    """End every wrangler process that is still running.
+
+    On Windows npx is a .cmd file, so wrangler runs as a child of cmd.exe and
+    terminate() would only end cmd.exe. taskkill /T ends the whole tree.
+    """
+    for process in processes:
+        if process.poll() is not None:
+            continue    # already finished
+        if os.name == "nt":
+            subprocess.run(["taskkill", "/PID", str(process.pid), "/T", "/F"],
+                           capture_output=True, creationflags=NO_WINDOW)
+        else:
             process.terminate()

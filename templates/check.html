@@ -1,0 +1,73 @@
+{% extends "base.html" %}
+{% block title %}Check a log{% endblock %}
+{% block content %}
+<div class="lead">
+  <div>
+    <h1>Check a log</h1>
+    <p class="muted">Run all four checks over a whole access log, the same as <code>python log_watch.py</code>. Apache and nginx combined or common format.</p>
+  </div>
+</div>
+
+<form class="check-form" method="post" enctype="multipart/form-data">
+  <fieldset>
+    <legend>Use a sample log</legend>
+    {% for name in samples %}
+    <label class="choice"><input type="radio" name="sample" value="{{ name }}" {% if loop.first %}checked{% endif %}> <span class="num">{{ name }}</span></label>
+    {% endfor %}
+  </fieldset>
+  <div class="field">
+    <label for="log_file">Or choose a log file of your own</label>
+    <input type="file" id="log_file" name="log_file" accept=".log,.txt,text/plain">
+    <p class="muted small">A file you choose is used instead of the sample. It is read here on your computer and not kept.</p>
+  </div>
+  <button type="submit" class="button primary">Check log</button>
+</form>
+
+{% if error %}
+<p class="message" role="alert">{{ error }}</p>
+{% endif %}
+
+{% if result %}
+<section class="result" aria-labelledby="result-title">
+  <h2 id="result-title">Results for <span class="num">{{ result.name }}</span></h2>
+  <dl class="figures">
+    <div><dt>Lines read</dt><dd class="num">{{ result.lines }}</dd></div>
+    <div><dt>Lines skipped</dt><dd class="num">{{ result.skipped }}</dd></div>
+    <div><dt>Unique IPs</dt><dd class="num">{{ result.ips }}</dd></div>
+  </dl>
+  <ul class="by-check">
+    {% for rule, count in result.counts %}
+    <li class="check-cell{% if count == 0 %} zero{% endif %}" data-rule="{{ rule }}">
+      <span class="check-name">{{ rule }}</span>
+      <span class="check-num num">{{ count }}</span>
+    </li>
+    {% endfor %}
+  </ul>
+
+  {% if result.findings %}
+  <div class="table-head">
+    <h3>Findings</h3>
+    <a class="button" href="{{ url_for('check_csv') }}" download>Download CSV</a>
+  </div>
+  <div class="table-scroll">
+    <table>
+      <thead><tr><th>Check</th><th>IP</th><th class="n">Count</th><th>First seen</th><th>Detail</th></tr></thead>
+      <tbody>
+        {% for f in result.findings %}
+        <tr>
+          <td><span class="tag" data-rule="{{ f.rule }}">{{ f.rule }}</span></td>
+          <td class="num">{{ f.ip }}</td>
+          <td class="n num">{{ f.count }}</td>
+          <td class="num nowrap">{{ f.first_seen }}</td>
+          <td class="detail">{{ f.detail }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  <p class="empty-line">Nothing suspicious found. Every IP stayed under the limits.</p>
+  {% endif %}
+</section>
+{% endif %}
+{% endblock %}

@@ -52,3 +52,23 @@ def findings_for_ip(db_path, ip):
             results.append({"rule": row.rule, "count": row.count, "log_file": row.log_file})
     engine.dispose()
     return results
+
+
+def all_findings(db_path):
+    """Read back every saved finding, newest first, for the dashboard's History page."""
+    engine = create_engine(f"sqlite:///{db_path}")
+    Base.metadata.create_all(engine)
+    results = []
+    with Session(engine) as session:
+        stmt = select(Finding).order_by(Finding.id.desc())
+        for row in session.scalars(stmt):
+            results.append({
+                "log_file": row.log_file,
+                "rule": row.rule,
+                "ip": row.ip,
+                "count": row.count,
+                "first_seen": row.first_seen,
+                "detail": row.detail,
+            })
+    engine.dispose()
+    return results

@@ -1,6 +1,6 @@
 # log-watch
 
-A small Python tool that reads a web server's access log and flags anything that looks like an attack. It works on the standard Apache and nginx log formats and writes a short report you can read in a minute. It also has a live mode that watches a growing log file, or my own sites on Cloudflare Workers, and alerts the moment something crosses a limit.
+A small Python tool that reads a web server's access log and flags anything that looks like an attack. It works on the standard Apache and nginx log formats and writes a short report you can read in a minute. It also has a live mode that watches a growing log file, or my own sites on Cloudflare Workers, and alerts the moment something crosses a limit, and a small local web dashboard so none of it needs the terminal.
 
 ## Why this exists
 
@@ -114,6 +114,37 @@ I ran it for about 45 minutes on the evening of 7 December 2026 against six Work
 
 No brute force, no 404 bursts and no named scanner tools in that window. On small sites the background noise is mostly one-off probes, so the probe path check is the one that earns its keep. The real requests stay on my laptop; none of them are in this repo.
 
+## Dashboard
+
+![The log-watch dashboard replaying the sample log](docs/dashboard.png)
+
+The dashboard is a small Flask app that runs on your own computer and only listens on `127.0.0.1`. It has three pages:
+
+- **Live**: tick the sites to watch and press Start watching. It shows requests per site, alerts newest first (time, check, IP, site and detail) and the latest requests. The page asks the app for new numbers every 2.5 seconds with a plain `fetch`, and Stop ends every `wrangler tail` process.
+- **Check a log**: run the four checks over a sample log or a file of your own and get the same summary as the command line, plus a CSV download.
+- **History**: every alert the Live page has raised, saved to SQLite with `save_db.py`.
+
+Start it with:
+
+```powershell
+python dashboard.py --open
+```
+
+or double-click `start-dashboard.ps1` (right-click, Run with PowerShell). It uses port 8766. `python dashboard.py --demo` replays the fake sample log instead of watching real sites, which is how the screenshot above was made.
+
+Workers on a second Cloudflare account need that account's wrangler login. Put it in an `accounts.json` beside `dashboard.py` (it's gitignored):
+
+```json
+{
+  "coast": {
+    "wrangler_config": "%APPDATA%\\xdg.config-coast",
+    "account_id": "<account id>"
+  }
+}
+```
+
+The list of sites, and which account each is on, is `SITES` at the top of `dashboard.py`.
+
 ## What it checks
 
 | Check | What sets it off | Default limit |
@@ -143,15 +174,16 @@ Everything in `samples/` is fake. It was generated, and every IP is from the ran
 - It alerts but doesn't block anything. Blocking would mean a Cloudflare WAF rule or a firewall change, and a false positive would lock out a real visitor.
 - Live mode keeps its alert-once list and the last hour of requests in memory, so restarting it forgets what it has already seen.
 - `wrangler tail` only sees requests that reach a Worker. Pages served straight from static assets, or blocked earlier by Cloudflare's own firewall, never show up. On a busy Worker it also drops into sampling and skips some requests.
+- The dashboard has no login. It only listens on `127.0.0.1`, so other machines can't reach it, but anyone using this computer can.
 - `wrangler tail` is for watching, not keeping. Proper log storage on Cloudflare (Logpush) needs a paid plan, so live mode saves its own copy instead.
 
 ## What I'd add next
 
 - Read Render and gunicorn logs directly. Render's log API needs an API key, so that's a separate step.
 - Spot the same failed logins coming from lots of IPs at once.
-- Send live alerts somewhere I'd actually see them, like an email or a phone notification, instead of only the terminal.
+- Send live alerts somewhere I'd actually see them, like an email or a phone notification, instead of only the dashboard or the terminal.
 - Keep running counts per IP in live mode instead of re-checking the last hour on every request, so it scales to a busy site.
-- A small Flask page to browse the saved findings.
+- Show a chart of requests over time on the Live page.
 - Check flagged IPs against a public blocklist.
 
 ## Files
@@ -164,5 +196,8 @@ Everything in `samples/` is fake. It was generated, and every IP is from the ran
 | `live.py` | Live mode: checks one new request at a time and remembers what it has already alerted |
 | `cloudflare.py` | Runs `wrangler tail` and turns each Cloudflare Worker request into a log entry |
 | `report.py` | The console summary, Markdown report and CSV |
-| `save_db.py` | Optional: saves findings to SQLite with SQLAlchemy |
-| `tests/` | 56 pytest tests, including a hand-made `wrangler tail` sample that only uses documentation IPs |
+| `save_db.py` | Optional: saves findings to SQLite with SQLAlchemy, and reads them back for the History page |
+| `dashboard.py` | The local web dashboard (Flask): Live, Check a log and History |
+| `templates/`, `static/` | The dashboard's pages, stylesheet and the small script that refreshes the Live page |
+| `start-dashboard.ps1` | Starts the dashboard without the terminal and opens it in your browser |
+| `tests/` | 74 pytest tests, including the dashboard's pages and start and stop with wrangler swapped for a fake, and a hand-made `wrangler tail` sample that only uses documentation IPs |

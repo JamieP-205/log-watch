@@ -1,0 +1,34 @@
+{% extends "base.html" %}
+{% block title %}History{% endblock %}
+{% block content %}
+<div class="lead">
+  <div>
+    <h1>History</h1>
+    <p class="muted">Every alert the Live page has raised, newest first. They are kept in <code>output/history.db</code> on this computer.</p>
+  </div>
+</div>
+
+{% if rows %}
+<div class="table-scroll panel">
+  <table>
+    <thead><tr><th>First seen</th><th>Where</th><th>Check</th><th>IP</th><th>Detail</th></tr></thead>
+    <tbody>
+      {% for row in rows %}
+      <tr>
+        <td class="num nowrap">{{ row.first_seen }}</td>
+        <td>{{ row.log_file.replace('live: ', '') }}</td>
+        <td><span class="tag" data-rule="{{ row.rule }}">{{ row.rule }}</span></td>
+        <td class="num">{{ row.ip }}</td>
+        <td class="detail">{{ row.detail }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% else %}
+<div class="empty">
+  <p><strong>No saved alerts yet.</strong></p>
+  <p>Alerts from the <a href="{{ url_for('live_page') }}">Live</a> page are saved here as they happen, so you can look back at them after you stop watching.</p>
+</div>
+{% endif %}
+{% endblock %}

@@ -6,3 +6,4 @@ report.md
 *.db
 output/
 .wrangler/
+accounts.json
