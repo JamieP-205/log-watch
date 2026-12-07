@@ -69,6 +69,19 @@ def parse_line(line):
     }
 
 
+def format_line(entry):
+    """Turn an entry back into a combined format log line, the opposite of parse_line.
+
+    Live mode uses this to save what it saw, so a saved file can be checked
+    again later with the normal batch mode.
+    """
+    time_text = entry["time"].strftime(TIME_FORMAT)
+    # A double quote inside the user agent would break the line apart when read back
+    agent = entry["agent"].replace('"', "'")
+    path = entry["path"].replace('"', "%22").replace(" ", "%20")
+    return f'{entry["ip"]} - - [{time_text}] "{entry["method"]} {path} HTTP/1.1" {entry["status"]} 0 "-" "{agent}"'
+
+
 def read_log(file_path):
     """Read a whole log file and return the entries it understood and how many lines it skipped."""
     entries = []

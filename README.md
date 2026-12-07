@@ -1,6 +1,6 @@
 # log-watch
 
-A small Python tool that reads a web server's access log and flags anything that looks like an attack. It works on the standard Apache and nginx log formats and writes a short report you can read in a minute.
+A small Python tool that reads a web server's access log and flags anything that looks like an attack. It works on the standard Apache and nginx log formats and writes a short report you can read in a minute. It also has a live mode that watches a growing log file, or my own sites on Cloudflare Workers, and alerts the moment something crosses a limit.
 
 ## Why this exists
 
@@ -67,6 +67,53 @@ Report written to report.md
 
 It also writes a Markdown report ([example](docs/example-report.md)) and, if you ask, a CSV file or a SQLite database of the findings.
 
+## Live mode
+
+Live mode checks each request as it arrives and prints an alert the first time an IP crosses a limit, once per check and IP. Press Ctrl+C to stop it.
+
+Follow a log file that a server is still writing to:
+
+```powershell
+python log_watch.py /var/log/nginx/access.log --follow
+```
+
+Watch Cloudflare Workers live. This runs `wrangler tail` for each Worker, so wrangler has to be logged in to the account the Workers are on:
+
+```powershell
+python log_watch.py --cloudflare jamie-parr
+python log_watch.py --cloudflare coast-stream coast-history --wrangler-config "$env:APPDATA\xdg.config-coast" --account-id <account id>
+```
+
+`--wrangler-config` points at a second wrangler login, for Workers on another account, and `--account-id` says which account to use. Each request is turned into the same dictionary a log line becomes (the visitor's IP comes from the `CF-Connecting-IP` header), so all four checks work on it unchanged.
+
+Live mode saves to `output/`, which is gitignored because it's real traffic: `alerts.txt`, and for Cloudflare a `requests.log` in the normal combined format, so you can run the full report on it afterwards with `python log_watch.py output/requests.log`.
+
+Replaying the sample log into a file while live mode follows it gives:
+
+```
+Watching live.log (press Ctrl+C to stop)
+ALERT 08:40:00  Probe paths            198.51.100.200   Asked for /wp-login.php
+ALERT 09:12:00  Brute force login      192.0.2.66       5 failed logins within 300 seconds
+ALERT 10:30:00  404 burst (scanning)   203.0.113.99     10 missing pages within 60 seconds
+ALERT 11:45:00  Scanner user agent     192.0.2.150      User agent names sqlmap
+ALERT 12:20:00  Scanner user agent     192.0.2.77       User agent names nikto
+ALERT 12:20:00  Probe paths            192.0.2.77       Asked for /cgi-bin/test.cgi
+ALERT 12:20:00  404 burst (scanning)   192.0.2.77       10 missing pages within 60 seconds
+```
+
+The counts are the limits (5, 10), not the totals: live mode tells you the moment someone crosses the line, and the normal report tells you the whole story afterwards.
+
+One thing I had to change on my own site: a Worker with static assets serves pages without running the Worker's code, so `wrangler tail` never saw requests for `/.env` and the like. Setting `runWorkerFirst: true` sends every request through the Worker, which then hands pages to the assets as before.
+
+### What it found on my own sites
+
+I ran it for about 45 minutes on the evening of 7 December 2026 against six Workers: this portfolio, three of Coast Internet Radio's (the stream, the song history and now playing), and Ringpull's two. It checked 373 requests, nearly all of them radio listeners and Coast's own once-a-minute song recorder, and raised two alerts. Both were bots looking for WordPress on sites that don't run it:
+
+- 19 minutes in, a POST to `/xmlrpc.php` on jamieparr.dev, with a user agent claiming to be Jetpack. `xmlrpc.php` is WordPress's remote login endpoint and a favourite for password guessing. The site answered 405.
+- 25 minutes in, a request for `/wp-admin/install.php?step=1` on ringpull.app. That's a bot looking for a WordPress site that was never finished being set up, so it can take it over. It got a 404. The IP it came from belongs to Cloudflare itself, so the request most likely came through someone else's Worker: a reminder that the IP in a log isn't always the person behind it.
+
+No brute force, no 404 bursts and no named scanner tools in that window. On small sites the background noise is mostly one-off probes, so the probe path check is the one that earns its keep. The real requests stay on my laptop; none of them are in this repo.
+
 ## What it checks
 
 | Check | What sets it off | Default limit |
@@ -93,23 +140,29 @@ Everything in `samples/` is fake. It was generated, and every IP is from the ran
 - "A POST to a login page that doesn't redirect is a failure" fits most sites but not all. A site that answers good logins with 200 would need that rule changed.
 - If the server sits behind Cloudflare or a load balancer, the IP in the log might be the proxy's, not the visitor's. The server has to log the real one (for example from `CF-Connecting-IP`) for any of this to mean anything.
 - It reads the line by splitting on quotes, so a user agent with an escaped quote inside it would be read wrong.
-- It reads a finished log file. It doesn't watch a live one or block anything.
+- It alerts but doesn't block anything. Blocking would mean a Cloudflare WAF rule or a firewall change, and a false positive would lock out a real visitor.
+- Live mode keeps its alert-once list and the last hour of requests in memory, so restarting it forgets what it has already seen.
+- `wrangler tail` only sees requests that reach a Worker. Pages served straight from static assets, or blocked earlier by Cloudflare's own firewall, never show up. On a busy Worker it also drops into sampling and skips some requests.
+- `wrangler tail` is for watching, not keeping. Proper log storage on Cloudflare (Logpush) needs a paid plan, so live mode saves its own copy instead.
 
 ## What I'd add next
 
-- Read Render and gunicorn logs directly.
+- Read Render and gunicorn logs directly. Render's log API needs an API key, so that's a separate step.
 - Spot the same failed logins coming from lots of IPs at once.
+- Send live alerts somewhere I'd actually see them, like an email or a phone notification, instead of only the terminal.
+- Keep running counts per IP in live mode instead of re-checking the last hour on every request, so it scales to a busy site.
 - A small Flask page to browse the saved findings.
 - Check flagged IPs against a public blocklist.
-- Watch a live log and alert, more like fail2ban.
 
 ## Files
 
 | File | What's in it |
 |---|---|
-| `log_watch.py` | The command line tool you run |
+| `log_watch.py` | The command line tool you run, including the live mode loop |
 | `log_parser.py` | Turns each log line into a dictionary |
 | `detectors.py` | The four checks |
+| `live.py` | Live mode: checks one new request at a time and remembers what it has already alerted |
+| `cloudflare.py` | Runs `wrangler tail` and turns each Cloudflare Worker request into a log entry |
 | `report.py` | The console summary, Markdown report and CSV |
 | `save_db.py` | Optional: saves findings to SQLite with SQLAlchemy |
-| `tests/` | 35 pytest tests |
+| `tests/` | 56 pytest tests, including a hand-made `wrangler tail` sample that only uses documentation IPs |

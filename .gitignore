@@ -4,3 +4,5 @@ __pycache__/
 report.md
 *.csv
 *.db
+output/
+.wrangler/

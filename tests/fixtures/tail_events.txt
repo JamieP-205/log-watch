@@ -1,0 +1,137 @@
+Successfully created tail, expires at 2026-12-07T06:00:00Z
+{
+    "wallTime": 1,
+    "cpuTime": 1,
+    "truncated": false,
+    "executionModel": "stateless",
+    "outcome": "ok",
+    "scriptName": "example-site",
+    "diagnosticsChannelEvents": [],
+    "exceptions": [],
+    "logs": [],
+    "eventTimestamp": 1796630401000,
+    "event": {
+        "request": {
+            "url": "https://site.example.test/",
+            "method": "GET",
+            "headers": {
+                "accept": "*/*",
+                "cf-connecting-ip": "198.51.100.23",
+                "cf-ipcountry": "XX",
+                "host": "site.example.test",
+                "user-agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64)"
+            },
+            "cf": {
+                "colo": "LHR",
+                "country": "XX"
+            }
+        },
+        "response": {
+            "status": 200
+        }
+    }
+}
+{
+    "wallTime": 1,
+    "cpuTime": 1,
+    "truncated": false,
+    "executionModel": "stateless",
+    "outcome": "ok",
+    "scriptName": "example-site",
+    "diagnosticsChannelEvents": [],
+    "exceptions": [],
+    "logs": [],
+    "eventTimestamp": 1796630402000,
+    "event": {
+        "request": {
+            "url": "https://site.example.test/.env",
+            "method": "GET",
+            "headers": {
+                "accept": "*/*",
+                "cf-connecting-ip": "203.0.113.50",
+                "cf-ipcountry": "XX",
+                "host": "site.example.test",
+                "user-agent": "Mozilla/5.0 zgrab/0.x"
+            },
+            "cf": {
+                "colo": "LHR",
+                "country": "XX"
+            }
+        },
+        "response": {
+            "status": 404
+        }
+    }
+}
+{
+    "wallTime": 1,
+    "cpuTime": 1,
+    "truncated": false,
+    "executionModel": "stateless",
+    "outcome": "ok",
+    "scriptName": "example-site",
+    "diagnosticsChannelEvents": [],
+    "exceptions": [],
+    "logs": [],
+    "eventTimestamp": 1796630403000,
+    "event": {
+        "request": {
+            "url": "https://site.example.test/search?q=log+watch",
+            "method": "GET",
+            "headers": {
+                "accept": "*/*",
+                "cf-connecting-ip": "192.0.2.31",
+                "cf-ipcountry": "XX",
+                "host": "site.example.test",
+                "user-agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64)"
+            },
+            "cf": {
+                "colo": "LHR",
+                "country": "XX"
+            }
+        },
+        "response": {
+            "status": 200
+        }
+    }
+}
+{
+    "wallTime": 1,
+    "cpuTime": 1,
+    "truncated": false,
+    "executionModel": "stateless",
+    "outcome": "exception",
+    "scriptName": "example-site",
+    "diagnosticsChannelEvents": [],
+    "exceptions": [],
+    "logs": [],
+    "eventTimestamp": 1796630404000,
+    "event": {
+        "request": {
+            "url": "https://site.example.test/api/contact",
+            "method": "POST",
+            "headers": {
+                "accept": "*/*",
+                "cf-connecting-ip": "192.0.2.32",
+                "cf-ipcountry": "XX",
+                "host": "site.example.test",
+                "user-agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64)"
+            },
+            "cf": {
+                "colo": "LHR",
+                "country": "XX"
+            }
+        }
+    }
+}
+{
+    "outcome": "ok",
+    "scriptName": "example-site",
+    "exceptions": [],
+    "logs": [],
+    "eventTimestamp": 1796630405000,
+    "event": {
+        "cron": "* * * * *",
+        "scheduledTime": 1796630405000
+    }
+}
