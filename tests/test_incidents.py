@@ -268,3 +268,16 @@ def test_restore_after_a_restart():
     fresh = incidents.new_state()
     incidents.restore(fresh, saved, START + timedelta(hours=3))
     assert len(fresh["closed"]) == 1
+
+
+def test_visitors_behind_a_proxy_get_separate_incidents():
+    state = incidents.new_state()
+    first = make_entry(ip="2001:db8::103", path="/.env", status=404, agent="BotA")
+    second = make_entry(ip="2001:db8::103", path="/wp-login.php", status=404, agent="BotB")
+    for entry, agent in [(first, "BotA"), (second, "BotB")]:
+        entry["via"] = "example.org"
+        entry["visitor"] = f"example.org|GB|{agent}"
+        feed(state, entry)
+    assert len(state["open"]) == 2
+    text = describe(list(state["open"].values())[0])
+    assert "real IP hidden" in text["what"]

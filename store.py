@@ -240,7 +240,7 @@ def site_history():
 
 LIST_FIELDS = ["signals", "statuses", "paths", "exposed", "notes", "methods"]
 DATA_FIELDS = LIST_FIELDS + ["scope", "host", "count", "flagged", "agent", "country", "as_org",
-                             "notified", "snooze_tier", "returned", "quiet_minutes"]
+                             "notified", "snooze_tier", "returned", "quiet_minutes", "via"]
 
 
 def save_incident(incident):

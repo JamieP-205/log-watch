@@ -93,11 +93,16 @@ def count_in_window(times_by_key, key, time, window_seconds):
     return len(times)
 
 
+def visitor_of(entry):
+    """Return what identifies the sender: their IP, or a stand-in when a proxy hides it."""
+    return entry.get("visitor") or entry["ip"]
+
+
 def source_signals(entry, label, site, state):
     """Return a list of (category, tier) this request adds to its sender's incident."""
     kind = label["kind"]
     status = entry["status"]
-    key = (entry.get("site", ""), entry["ip"])
+    key = (entry.get("site", ""), visitor_of(entry))
     signals = []
 
     if kind == "probe":
@@ -200,6 +205,7 @@ def new_incident(fingerprint, scope, entry):
         "site": entry.get("site", ""),
         "host": entry.get("host", ""),
         "ip": entry["ip"] if scope == "source" else "",
+        "via": entry.get("via", "") if scope == "source" else "",     # proxy hiding the real IP
         "tier": "noise",
         "signals": {},                      # category -> tier
         "first_seen": entry["time"],
@@ -293,7 +299,7 @@ def process(entry, label, site, state):
     worker = entry.get("site", "")
 
     # The visitor's own incident
-    fingerprint = f"source|{worker}|{entry['ip']}"
+    fingerprint = f"source|{worker}|{visitor_of(entry)}"
     signals = source_signals(entry, label, site, state)
     if len(signals) > 0 or fingerprint in state["open"]:
         incident = find_or_open(state, fingerprint, "source", entry)

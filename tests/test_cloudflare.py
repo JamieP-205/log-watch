@@ -195,3 +195,34 @@ def test_start_tails_uses_each_workers_own_account(monkeypatch):
     for thread in threads:
         thread.join(2)
     assert seen == [("site-a", "folder-b")]
+
+
+def proxied_event(ip="2001:db8::103", worker="example.org", extra=None, asn=13335):
+    """A request that reached the Worker through another Worker, so Cloudflare's IP replaced the visitor's."""
+    event = load_events()[0]
+    request = event["event"]["request"]
+    request["headers"] = dict(request["headers"], **{"cf-connecting-ip": ip, "cf-worker": worker}, **(extra or {}))
+    request["cf"] = dict(request.get("cf", {}), asn=asn, country="GB")
+    return event
+
+
+def test_proxied_request_gets_a_visitor_key_instead_of_the_proxy_ip():
+    entry = event_to_entry(proxied_event())
+    assert entry["via"] == "example.org"
+    assert entry["visitor"].startswith("example.org|GB|Mozilla/5.0")
+
+
+def test_ip_passed_on_by_a_trusted_proxy_is_used(monkeypatch):
+    monkeypatch.setitem(cloudflare.TRUSTED_PROXIES, "example.org", "x-client-ip")
+    entry = event_to_entry(proxied_event(extra={"x-client-ip": "198.51.100.77"}))
+    assert entry["ip"] == "198.51.100.77"
+    assert entry["via"] == "" and entry["visitor"] == ""
+
+
+def test_forwarded_ip_is_ignored_unless_the_request_came_from_cloudflare(monkeypatch):
+    # Someone calling the Worker directly could send both headers themselves
+    monkeypatch.setitem(cloudflare.TRUSTED_PROXIES, "example.org", "x-client-ip")
+    event = proxied_event(ip="203.0.113.9", extra={"x-client-ip": "198.51.100.77"}, asn=64500)
+    entry = event_to_entry(event)
+    assert entry["ip"] == "203.0.113.9"
+    assert entry["via"] == ""

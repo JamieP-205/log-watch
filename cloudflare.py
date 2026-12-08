@@ -35,6 +35,9 @@ NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)     # no black console wi
 TOKEN_MINUTES = 20          # ask wrangler for a fresh token this often
 BACKOFF = [5, 10, 30, 60, 120, 300]     # seconds to wait after each failure in a row
 FAILED_AFTER = 3            # this many failures in a row shows the source as failed, not reconnecting
+CLOUDFLARE_ASN = 13335      # requests one Worker sends to another come from Cloudflare's own network
+# Proxy Workers of ours that pass the visitor's real IP on, and the header they put it in
+TRUSTED_PROXIES = {"ringpull.app": "x-ringpull-client-ip"}
 
 
 # ---------- turning events into entries ----------
@@ -79,8 +82,27 @@ def event_to_entry(event):
 
     # Cloudflare's own facts about the visitor
     cf = request.get("cf", {})
+
+    # When another Worker fetches this one (a proxy in front of it), Cloudflare swaps the
+    # visitor's IP for its own and adds a cf-worker header naming the proxy's zone. Every
+    # visitor would then look like one IP, so use the IP our proxy passed on if there is one,
+    # and otherwise tell visitors apart by country and user agent.
+    via = ""
+    visitor = ""
+    if headers.get("cf-worker", "") != "" and cf.get("asn") == CLOUDFLARE_ASN:
+        via = headers["cf-worker"]
+        forwarded = headers.get(TRUSTED_PROXIES.get(via, ""), "").strip()
+        if forwarded != "":
+            ip = forwarded
+            via = ""
+        else:
+            country = cf.get("country", "") or headers.get("cf-ipcountry", "")
+            visitor = f"{via}|{country}|{headers.get('user-agent', '')}"
+
     return {
         "ip": ip,
+        "via": via,                 # the proxy the request came through, if the real IP is hidden
+        "visitor": visitor,         # stands in for the IP when it is hidden
         "time": time_of_request,
         "method": request.get("method", "GET"),
         "path": path,

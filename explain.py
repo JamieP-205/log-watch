@@ -53,11 +53,18 @@ def families(incident):
     return names
 
 
+def sender(incident):
+    """Name who sent the requests: their IP, or a visitor whose IP a proxy hid."""
+    if incident.get("via"):
+        return f"A visitor coming through {incident['via']} (real IP hidden by the proxy)"
+    return incident["ip"]
+
+
 def headline(incident):
     """Return a short title for the incident."""
     signals = incident["signals"]
     site = site_name(incident["site"])
-    ip = incident["ip"]
+    ip = incident["ip"] if not incident.get("via") else f"a visitor via {incident['via']}"
     if "down" in signals:
         return f"{site} may be down"
     if "quiet" in signals:
@@ -89,7 +96,7 @@ def describe(incident):
     """Return {"title", "what", "problem", "todo", "tier_name", "families"} for one incident."""
     signals = incident["signals"]
     site = site_name(incident["site"])
-    ip = incident["ip"]
+    ip = sender(incident)
     answers = status_text(incident["statuses"])
     paths = list_text(incident["paths"])
     notes = list_text(incident["notes"], 3)
@@ -161,6 +168,10 @@ def describe(incident):
         what = f"{ip} asked {site} for {paths}. The site answered {answers}."
         problem = "No. Every public site gets these. The paths do not exist on your site."
         todo = "Nothing. It is listed so you can see it was turned away."
+
+    if incident.get("via") and "IP" in todo:
+        todo = todo + (f" The IP shown is Cloudflare's own, used by the {incident['via']} proxy, "
+                       "so do not block it: that would block every visitor.")
 
     return {
         "title": headline(incident),
