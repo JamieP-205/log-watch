@@ -217,7 +217,7 @@ Everything in `samples/` is fake. It was generated, and every IP is from the ran
 
 ## How I use AI on this project
 
-I use Claude Code as part of how I plan, build, test and review this project, and it helped me build something beyond what I could write unaided. I decide what it should do, review and test the results, and I am working through the code to understand it fully.
+I use Claude Code to help plan, build, test and review log-watch. I decide what the monitor should do and review and test the results.
 
 ## Files
 
