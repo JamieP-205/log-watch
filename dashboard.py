@@ -10,10 +10,12 @@ It only listens on 127.0.0.1, so nothing else on the network can reach it.
 """
 
 import argparse
+import logging
 import os
 import socket
 import tempfile
 import threading
+import time
 import webbrowser
 from datetime import datetime, timedelta, timezone
 
@@ -371,6 +373,7 @@ def api_status():
     return jsonify({
         "attention": attention_count(),
         "handled": monitor.state.get("handled", 0),
+        "tick_age": int(time.time() - monitor.state.get("last_tick", time.time())),   # watchdog.py reads this
         "paused": monitor.state.get("settings", {}).get("paused", False),
         "health": {worker: {"state": info.get("state"), "reason": info.get("reason", "")}
                    for worker, info in monitor.state.get("health", {}).items()},
@@ -473,6 +476,7 @@ def main():
     app.config["SAVE_FOLDER"] = folder
     app.config["DB_PATH"] = db_path
     monitor.start(db_path, demo=options.demo)
+    logging.getLogger("werkzeug").setLevel(logging.ERROR)     # no line for every page request
 
     if options.open:
         threading.Timer(1.0, webbrowser.open, args=(address,)).start()

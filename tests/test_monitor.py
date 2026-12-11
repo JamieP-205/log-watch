@@ -1,5 +1,7 @@
 """Tests for monitor.py: the whole path from a request to a notification, without showing anything."""
 
+from datetime import timedelta
+
 import monitor
 import store
 from helpers import make_entry
@@ -80,3 +82,19 @@ def test_health_is_tracked_per_source():
     assert monitor.state["health"]["jamie-parr"]["state"] == "reconnecting"
     monitor.handle_entry(make_entry(site="jamie-parr"))
     assert monitor.state["health"]["jamie-parr"]["requests"] == 1
+
+
+def test_a_site_that_stays_disconnected_raises_one_alert_and_then_clears():
+    monitor.state["demo"] = True        # no real network call for "am I online?"
+    monitor.set_health("jamie-parr", "failed", "Not logged in")
+    monitor.set_health("jamie-parr", "connecting", "")      # a retry does not restart the clock
+    began = monitor.state["health"]["jamie-parr"]["down_since"]
+    monitor.check_unwatched(began + timedelta(minutes=5))
+    assert monitor.state["notifier"]["waiting"] == []
+    monitor.check_unwatched(began + timedelta(minutes=11))
+    monitor.check_unwatched(began + timedelta(minutes=12))
+    assert len(monitor.state["notifier"]["waiting"]) == 1
+    assert len(store.list_incidents(tiers=["act"], states=["open"])) == 1
+    monitor.set_health("jamie-parr", "connected", "")
+    monitor.check_unwatched(began + timedelta(minutes=13))
+    assert store.list_incidents(tiers=["act"], states=["open"]) == []

@@ -33,6 +33,7 @@ TICK_SECONDS = 10
 SLEEP_GAP = 60              # if a tick comes this many seconds late, the computer was asleep
 IP_CHECK_MINUTES = 10       # how often to ask "what is my public IP?"
 PRUNE_HOURS = 6
+UNWATCHED_MINUTES = 10      # a site not connected for this long becomes an Act now incident
 MY_IP_URL = "https://1.1.1.1/cdn-cgi/trace"     # Cloudflare's page that says which IP you came from
 KEEP_MY_IPS = 5             # remember this many of your recent public IPs as "you"
 
@@ -76,6 +77,11 @@ def set_health(worker, new_state, reason):
             health["state"] = new_state
             health["reason"] = reason
             health["since"] = datetime.now(timezone.utc)
+        # Retries flip between connecting and failed, so remember when the trouble began
+        if new_state in ["failed", "reconnecting"]:
+            health.setdefault("down_since", datetime.now(timezone.utc))
+        elif new_state != "connecting":
+            health.pop("down_since", None)
 
 
 # ---------- handling one request ----------
@@ -186,6 +192,31 @@ def reconnect_all(reason):
 
 # ---------- the ticker ----------
 
+def check_unwatched(now):
+    """Raise an incident for each site that has stayed disconnected, and close it once it is back."""
+    down = {}
+    for worker, health in list(state["health"].items()):
+        since = health.get("down_since")
+        if since is not None and (now - since).total_seconds() >= UNWATCHED_MINUTES * 60:
+            down[worker] = int((now - since).total_seconds() // 60)
+    # With no internet every site is down and there is nothing useful to say
+    if len(down) > 0 and not state["demo"] and my_public_ip() == "":
+        down = {}
+    with lock:
+        changed = [incidents.site_unwatched(state["engine"], worker, minutes, now)
+                   for worker, minutes in down.items()]
+        for worker, health in state["health"].items():
+            if health.get("state") == "connected":
+                back = incidents.site_watched_again(state["engine"], worker)
+                if back is not None:
+                    changed.append(back)
+        for incident in changed:
+            store.save_incident(incident)
+            if incidents.should_notify(incident):
+                incident["notified"] = "act"
+                store.save_incident(incident)
+                notify.queue_incident(state["notifier"], incident, explain.headline(incident))
+
 def my_public_ip():
     """Ask Cloudflare which IP this computer's traffic comes from. Returns "" if offline."""
     try:
@@ -222,6 +253,8 @@ def tick_once():
     state["last_tick"] = now_wall
     if asleep and not state["demo"]:
         reconnect_all("the computer was asleep")
+        for health in list(state["health"].values()):
+            health.pop("down_since", None)      # time spent asleep does not count
 
     if not state["demo"] and now_wall - state["last_ip_check"] > IP_CHECK_MINUTES * 60:
         state["last_ip_check"] = now_wall
@@ -231,6 +264,7 @@ def tick_once():
         remember_my_ip(ip)
 
     now = datetime.now(timezone.utc)
+    check_unwatched(now)
     quiet = {}
     for site in SITES:
         if site.get("quiet_minutes") and state["health"].get(site["worker"], {}).get("state") == "connected":

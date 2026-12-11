@@ -24,7 +24,7 @@ python startup.py status
 python startup.py remove      # stop it starting at login
 ```
 
-`install` puts a shortcut in your Windows Startup folder that runs `.venv\Scripts\pythonw.exe dashboard.py` (pythonw has no console window). It needs no admin rights. To stop it now, use Pause in the top bar, or end the `pythonw.exe` running `dashboard.py` in Task Manager. `start-dashboard.ps1` starts it by hand and opens the page.
+`install` puts a shortcut in your Windows Startup folder that runs `.venv\Scripts\pythonw.exe watchdog.py` (pythonw has no console window). The watchdog starts the dashboard and restarts it if it stops or freezes, and the dashboard's messages go to `output/log-watch.log`. It needs no admin rights. To stop it now, use Pause in the top bar, or end the `pythonw.exe` running `watchdog.py` and then the one running `dashboard.py` in Task Manager. `start-dashboard.ps1` starts it by hand and opens the page.
 
 How it keeps going:
 
@@ -39,7 +39,7 @@ Workers on a second Cloudflare account need that account's wrangler login. Put i
 ```json
 {
   "coast": {
-    "wrangler_config": "%APPDATA%\\xdg.config-coast",
+    "wrangler_config": "%USERPROFILE%\\.cloudflare-coast",
     "account_id": "<account id>"
   }
 }
@@ -64,7 +64,7 @@ Then requests are grouped into **incidents** (`incidents.py`). One incident is o
 | Tier | What puts it there | Notifies you? |
 |---|---|---|
 | **Act now** | A probe that got a real answer (a 200 for `/.git/config`), password guessing, an attack-looking request that made a site fail, a site down or throwing server errors | Yes |
-| **Worth a look** | An injection attempt that was refused, a fast 404 scan, a traffic spike, an unusual method that worked, a first visitor from a new country | No, it waits on the Incidents page |
+| **Worth a look** | An injection attempt that was refused, a fast 404 scan, a traffic spike, an unusual method that worked | No, it waits on the Incidents page |
 | **Background noise** | Routine bot probes and scanners your site already turned away | No |
 | **Expected** | Traffic you expect. It never becomes an incident | No |
 
@@ -166,7 +166,7 @@ It also writes a Markdown report ([example](docs/example-report.md)) and, if you
 ```powershell
 python log_watch.py /var/log/nginx/access.log --follow
 python log_watch.py --cloudflare jamie-parr
-python log_watch.py --cloudflare coast-stream coast-history --wrangler-config "$env:APPDATA\xdg.config-coast" --account-id <account id>
+python log_watch.py --cloudflare coast-stream coast-history --wrangler-config "$env:USERPROFILE\.cloudflare-coast" --account-id <account id>
 ```
 
 This prints an alert the first time an IP crosses a limit, once per check and IP, and saves to `output/` (gitignored, because it's real traffic). The monitor has replaced it for everyday use.
@@ -232,6 +232,7 @@ I use Claude Code to help plan, build, test and review log-watch. I decide what 
 | `notify.py`, `popup.py` | Decides when to notify and shows the toast or the popup |
 | `store.py` | Saves requests, incidents and settings to SQLite with SQLAlchemy |
 | `sites.py` | The six sites and what is expected on each |
+| `watchdog.py` | Keeps the dashboard running: restarts it if it stops or freezes |
 | `startup.py` | Adds or removes the Startup folder shortcut |
 | `demo.py` | The made-up day for demo mode |
 | `log_watch.py` | The command line tool, including live mode in the terminal |

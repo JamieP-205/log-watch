@@ -65,6 +65,8 @@ def headline(incident):
     signals = incident["signals"]
     site = site_name(incident["site"])
     ip = incident["ip"] if not incident.get("via") else f"a visitor via {incident['via']}"
+    if "unwatched" in signals:
+        return f"log-watch is not watching {site}"
     if "down" in signals:
         return f"{site} may be down"
     if "quiet" in signals:
@@ -101,7 +103,12 @@ def describe(incident):
     paths = list_text(incident["paths"])
     notes = list_text(incident["notes"], 3)
 
-    if "down" in signals or "errors" in signals:
+    if "unwatched" in signals:
+        minutes = incident.get("unwatched_minutes", 0)
+        what = f"log-watch has not been able to connect to {site} for {minutes} minutes."
+        problem = "Yes. Nothing sent to this site is being checked until it reconnects."
+        todo = "Open Sites to see the reason. If it says you are not logged in, run npx wrangler login for that account."
+    elif "down" in signals or "errors" in signals:
         errors = sum(count for code, count in incident["statuses"].items() if int(code) >= 500)
         what = f"{errors} requests to {site} got server errors ({answers})."
         if paths != "":

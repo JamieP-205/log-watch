@@ -40,7 +40,7 @@ FAMILY = {
     "scanner": "Scanner",
     "injection": "Injection",
     "404-burst": "Abuse", "unusual-method": "Abuse", "spike": "Abuse",
-    "errors": "Availability", "down": "Availability", "quiet": "Availability",
+    "errors": "Availability", "down": "Availability", "quiet": "Availability", "unwatched": "Availability",
     "new-country": "New source",
 }
 
@@ -190,7 +190,7 @@ def site_signals(entry, label, site, state):
             seen.add(country)
             learned = (time - state["watch_start"][worker]).total_seconds() / 3600
             if learned >= COUNTRY_LEARN_HOURS:
-                signals.append(("new-country", "look", "new-country"))
+                signals.append(("new-country", "noise", "new-country"))
     return signals
 
 
@@ -335,6 +335,28 @@ def site_quiet(state, worker, minutes, now):
     return incident
 
 
+def site_unwatched(state, worker, minutes, now):
+    """Open or update a 'not being watched' incident for a site whose connection has been down. Returns it."""
+    entry = {"ip": "", "time": now, "site": worker, "host": "", "path": "", "method": "", "status": 0}
+    incident = find_or_open(state, f"site|{worker}|unwatched", "site", entry)
+    incident["last_seen"] = now
+    apply_signal(incident, "unwatched", "act")
+    incident["unwatched_minutes"] = minutes
+    return incident
+
+
+def site_watched_again(state, worker):
+    """Resolve the 'not being watched' incident once the site is connected. Returns it, or None."""
+    fingerprint = f"site|{worker}|unwatched"
+    incident = state["open"].pop(fingerprint, None)
+    if incident is None:
+        return None
+    if resolves_itself(incident):
+        incident["state"] = "resolved"
+    state["closed"][fingerprint] = incident
+    return incident
+
+
 def resolves_itself(incident):
     """True if a quiet incident should be marked resolved without you doing anything."""
     if incident["state"] in ["ignored", "resolved"]:
@@ -386,7 +408,7 @@ def is_confirmed(incident):
     request waits for more before it interrupts you, but an exposed path,
     a brute force run or failing site are already sure enough.
     """
-    for category in ["exposed", "brute-force", "down", "errors", "quiet"]:
+    for category in ["exposed", "brute-force", "down", "errors", "quiet", "unwatched"]:
         if category in incident["signals"]:
             return True
     return incident["flagged"] >= CONFIRM_COUNT

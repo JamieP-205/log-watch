@@ -6,8 +6,9 @@ r"""Start log-watch when you log in to Windows, without needing admin rights.
 
 Windows runs everything in the Startup folder
 (%APPDATA%\Microsoft\Windows\Start Menu\Programs\Startup) when you log in.
-The shortcut runs dashboard.py with pythonw, which is Python with no console
-window, so log-watch runs quietly in the background. You can also turn it off
+The shortcut runs watchdog.py with pythonw, which is Python with no console
+window, so log-watch runs quietly in the background. watchdog.py starts
+dashboard.py and restarts it if it stops or freezes. You can also turn it off
 in Task Manager, Startup apps. (New, not from the course.)
 """
 
@@ -38,7 +39,7 @@ def install():
         "$shell = New-Object -ComObject WScript.Shell; "
         "$link = $shell.CreateShortcut($env:LW_SHORTCUT); "
         "$link.TargetPath = $env:LW_TARGET; "
-        "$link.Arguments = 'dashboard.py'; "
+        "$link.Arguments = 'watchdog.py'; "
         "$link.WorkingDirectory = $env:LW_FOLDER; "
         "$link.Description = 'log-watch: watches your websites in the background'; "
         "$link.Save()"
