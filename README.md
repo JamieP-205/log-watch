@@ -238,4 +238,4 @@ I use Claude Code to help plan, build, test and review log-watch. I decide what 
 | `log_watch.py` | The command line tool, including live mode in the terminal |
 | `log_parser.py`, `detectors.py`, `live.py`, `report.py`, `save_db.py` | The original log checker: reading lines, the four checks, live mode, the report and the optional database |
 | `templates/`, `static/` | The pages, stylesheet and the small script that handles buttons and refreshes |
-| `tests/` | 155 pytest tests, covering the labels, incidents and tiers, the expected list, every check, reconnecting with a fake connection, retention, the notification limits and the pages. They only use documentation IPs |
+| `tests/` | 163 pytest tests, covering the labels, incidents and tiers, the expected list, every check, reconnecting with a fake connection, retention, the notification limits and the pages. They only use documentation IPs |
